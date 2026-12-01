@@ -546,3 +546,66 @@ Helm removes the c/d DaemonSets, but their state directories on master-11 (`/var
 **Decision (2026-12-01, owner, dnstap, procoder Q14):** excluded from this release; Prometheus and OTLP only.
 
 **Decision (2026-12-01, owner, split DNS, procoder Q26):** build it now: review the proposed limits with the owner, benchmark the matcher, then implement per the plan.
+
+## Split DNS Q1: DNSSEC key model across views (2026-12-01)
+
+From `.procoder/notes/split-dns-task1-review.md` (section 2a).
+
+- Independent keys per view, DS union at a common parent, one algorithm per family (recommended)
+- Opt-in family KSK with per-view ZSKs (one DS; rollovers coupled across views)
+- Cap signed views per family (e.g. 4) for registrar DS limits
+
+## Split DNS Q2: CDS/CDNSKEY in signed split families (2026-12-01)
+
+- Every view publishes the family union (recommended)
+- Suppress CDS/CDNSKEY in split families
+- Per view as today (breaks parent-side automation)
+
+## Split DNS Q3: mixed signed and unsigned views below a secure parent (2026-12-01)
+
+- Allowed only with a hosted split parent proven insecure for those CIDRs, or an operator acknowledgement for an external parent (recommended)
+- Forbidden in the first release
+
+## Split DNS Q4: selecting the upstream view for secondary views (2026-12-01)
+
+Transfers leave from management pods, which are SNATed on kw.
+
+- Per-view TSIG required for split upstreams; source binding optional with a NAT acknowledgement (recommended)
+- Source binding treated as equal to TSIG
+
+## Split DNS Q6: recursion that chases into a split family (2026-12-01)
+
+- Don't cache those answers; answer the in-family tail through the authoritative stage with the client's source (recommended)
+- Document only
+
+## Split DNS Q7: CNAME hop into another hosted family skips that zone's allow-query (2026-12-01)
+
+- Apply the reselected view's allow-query and stop the chain on denial; changes current behaviour (recommended)
+- Keep current behaviour
+
+## Split DNS Q8: authoritative memory budget (2026-12-01)
+
+- Management sums image, journal and matcher sizes per group and rejects publication over budget; the engine double-checks (recommended)
+- Matchers and count limits only
+
+## Split DNS Q9: which benchmark decides the 5% criterion (2026-12-01)
+
+- The microbenchmark ratio gates; dnsperf is informational until A/A calibration shows noise below 5% (recommended)
+- dnsperf only
+
+## Split DNS Q10: catalog zones (2026-12-01)
+
+- Named views are never catalog members or catalog zones; consumers create defaults only (recommended)
+- A view-aware catalog extension (non-standard)
+
+## Split DNS Q11: number reservation (2026-12-01)
+
+- Proto fields 1400–1499 and migrations 01400–01499 (recommended)
+- Another free block
+
+## Split DNS Q13: client source behind a proxy (2026-12-01)
+
+- For DoT/DoH behind a trusted PROXY v2, use the resolved client, as ACLs do (recommended)
+- Use the raw TCP peer only
+
+**Decision (2026-12-01, owner, split DNS Q1–Q13):** the recommended option for every question: per-view keys with the DS union and one algorithm per family (Q1); every view publishes the family CDS union (Q2); mixed signed/unsigned only with proof or acknowledgement (Q3); per-view TSIG required for split upstreams (Q4); no caching of recursion into split families, answered per client (Q6); enforce the target view's allow-query on CNAME hops (Q7); a per-group memory budget checked by management and the engine (Q8); the microbenchmark ratio gates the 5% criterion (Q9); named views stay out of catalog zones (Q10); proto 1400–1499 and migrations 01400–01499 (Q11); the PROXY v2 resolved client selects the view (Q13).
