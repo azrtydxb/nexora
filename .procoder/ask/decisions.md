@@ -521,3 +521,18 @@ VIP move:
 **Decision (2026-12-01, owner):** two engines become the kw default, with the paired four-engine mode kept behind a flag; move the VIPs now, one IP at a time.
 
 **Done (2026-12-01):** both VIP announcer policies now name only the engine's node (internal-lab PR #24); applied live one VIP at a time with a 5 q/s probe per IP: 0 lost queries.
+
+## #5 compose run is blocked (2026-12-01)
+
+The compose example must be re-run because #94 changed its image registry. `scripts/compose-verify.sh` needs a Docker host over SSH and pulls `ant.azrty.com/oci-hosted/azrtydxb/*` with crane. novanas (192.168.10.211) times out on SSH, and the laptop has no Ant registry login.
+
+- Bring novanas back and log the laptop in to ant.azrty.com, then I run it (recommended)
+- Use another Docker host you name
+- Close #5: the compose file is covered by TestComposeExample; accept the September run as proof
+
+## Cleaning up engines c and d after the switch to two engines (2026-12-01)
+
+Helm removes the c/d DaemonSets, but their state directories on master-11 (`/var/lib/nexora/nexora-engine-c`, `-d`, holding each engine's identity and certificate) and their engine records in the management plane (shown as disconnected) stay.
+
+- After acceptance passes, delete both state directories and revoke and delete the c/d engine records (recommended)
+- Keep them, so going back to four engines reuses the same identities
