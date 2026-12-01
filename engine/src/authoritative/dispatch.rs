@@ -189,7 +189,11 @@ pub fn fast(
     rec: &mut QueryRecord,
 ) -> AuthOutcome {
     let q = Question::from_query(view, packet);
-    let Some(zone) = rt.auth.find_for_query(view.key.as_wire(), q.qtype) else {
+    let Some(zone) = rt
+        .auth
+        .find_for_query(view.key.as_wire(), q.qtype)
+        .map(|f| &f.default)
+    else {
         return AuthOutcome::NotHosted;
     };
     // Transfers keep their own transfer ACL and are not subject to allow-query.
@@ -281,7 +285,7 @@ pub fn unparsed(
     }
     let mut buf = [0u8; 255];
     let lower = lowercase_into(q.qname, &mut buf);
-    let Some(zone) = rt.auth.find_for_query(lower, q.qtype) else {
+    let Some(zone) = rt.auth.find_for_query(lower, q.qtype).map(|f| &f.default) else {
         return q
             .tsig_at
             .map(|_| error_reply(packet, wire::RCODE_REFUSED, out));

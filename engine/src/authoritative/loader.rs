@@ -5,11 +5,12 @@
 use super::name::from_ascii;
 use super::nzf::{self, Kind, NzfError, Parsed};
 use super::set::AuthSet;
-use super::zone::{DeltaRecords, Zone, ZoneError};
+use super::viewmatch::{MAX_CIDRS_PER_VIEW, MAX_NAMED_VIEWS, ViewMatcher};
+use super::zone::{DeltaRecords, LEGACY_ID_PREFIX, ViewIdent, Zone, ZoneError, ZoneId};
 use crate::acl::Acl;
 use crate::proto;
 use crate::snapshot::{BlobSource, SnapshotError, is_sha256_hex};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::sync::Arc;
 
@@ -26,8 +27,8 @@ pub struct LoadCounts {
 pub struct Loaded {
     pub set: AuthSet,
     pub counts: LoadCounts,
-    /// Lowercase wire origin and serial of zones that are new or whose serial changed.
-    pub changed: Vec<(Box<[u8]>, u32)>,
+    /// Id and serial of views that are new or whose serial changed (never UNAVAILABLE views).
+    pub changed: Vec<(ZoneId, u32)>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -42,9 +43,166 @@ pub enum LoadError {
     Chain(String),
 }
 
+/// Longest accepted zone id.
+const MAX_ID_LEN: usize = 128;
+
+/// `^[a-z0-9-]{1,63}$` and not `default`.
+fn valid_view_name(n: &str) -> bool {
+    (1..=63).contains(&n.len())
+        && n != "default"
+        && n.bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+}
+
+fn state_of(z: &proto::AuthZone) -> Option<proto::AuthViewState> {
+    proto::AuthViewState::try_from(z.state).ok()
+}
+
+/// The view is UNAVAILABLE: no image is required.
+fn is_unavailable(z: &proto::AuthZone) -> bool {
+    state_of(z) == Some(proto::AuthViewState::Unavailable)
+}
+
+/// Whether `zones` contains a name listed more than once or a view with a name or a family id.
+pub fn has_split_family(zones: &[proto::AuthZone]) -> bool {
+    let mut names = HashSet::new();
+    zones.iter().any(|z| {
+        !z.view_name.is_empty() || !z.family_id.is_empty() || !names.insert(z.name.as_str())
+    })
+}
+
+/// Family-level rules: one default per family, equal names only inside one family, view and CIDR
+/// limits, matcher validity, bound transfer keys. Every view of a family must be listed.
+fn validate_families(zones: &[proto::AuthZone]) -> Result<(), String> {
+    let mut ids = HashSet::new();
+    let mut by_name: HashMap<&str, Vec<&proto::AuthZone>> = HashMap::new();
+    let mut family_names: HashMap<&str, &str> = HashMap::new();
+    for z in zones {
+        if z.zone_id.len() > MAX_ID_LEN || z.family_id.len() > MAX_ID_LEN {
+            return Err(format!(
+                "auth zone {}: zone_id or family_id too long",
+                z.name
+            ));
+        }
+        if z.zone_id.starts_with(LEGACY_ID_PREFIX) {
+            return Err(format!(
+                "auth zone {}: zone_id must not start with {LEGACY_ID_PREFIX:?}",
+                z.name
+            ));
+        }
+        if !z.zone_id.is_empty() && !ids.insert(z.zone_id.as_str()) {
+            return Err(format!("auth zone id {} listed twice", z.zone_id));
+        }
+        by_name.entry(z.name.as_str()).or_default().push(z);
+        if !z.family_id.is_empty()
+            && let Some(other) = family_names.insert(z.family_id.as_str(), z.name.as_str())
+            && other != z.name
+        {
+            return Err(format!(
+                "family {} spans zones {other} and {}",
+                z.family_id, z.name
+            ));
+        }
+    }
+    let split = has_split_family(zones);
+    for (name, views) in &by_name {
+        let is_split = views.len() > 1 || views.iter().any(|v| !v.view_name.is_empty());
+        if !is_split {
+            continue;
+        }
+        let fam = views[0].family_id.as_str();
+        if fam.is_empty() || views.iter().any(|v| v.family_id != fam) {
+            return Err(format!(
+                "auth zone {name} listed twice without a common family_id"
+            ));
+        }
+        let defaults = views.iter().filter(|v| v.view_name.is_empty()).count();
+        if defaults != 1 {
+            return Err(format!(
+                "auth zone {name}: {defaults} default views; a family needs exactly one"
+            ));
+        }
+        if views.len() - 1 > MAX_NAMED_VIEWS {
+            return Err(format!(
+                "auth zone {name}: {} views exceed the limit of {} including default",
+                views.len(),
+                MAX_NAMED_VIEWS + 1
+            ));
+        }
+        let mut view_names = HashSet::new();
+        let mut bound = HashSet::new();
+        let mut cidrs: Vec<Vec<&String>> = Vec::new();
+        for v in views {
+            if v.zone_id.is_empty() {
+                return Err(format!(
+                    "auth zone {name}: every view of a family needs a zone_id"
+                ));
+            }
+            if v.view_name.is_empty() {
+                if !v.match_cidrs.is_empty() {
+                    return Err(format!(
+                        "auth zone {name}: the default view has match_cidrs"
+                    ));
+                }
+            } else {
+                if !valid_view_name(&v.view_name) {
+                    return Err(format!(
+                        "auth zone {name}: view name {:?} must match [a-z0-9-]{{1,63}} and not be \"default\"",
+                        v.view_name
+                    ));
+                }
+                if !view_names.insert(v.view_name.as_str()) {
+                    return Err(format!(
+                        "auth zone {name}: view {} listed twice",
+                        v.view_name
+                    ));
+                }
+                if v.match_cidrs.len() > MAX_CIDRS_PER_VIEW {
+                    return Err(format!(
+                        "auth zone {name} view {}: {} CIDRs exceed the limit of {MAX_CIDRS_PER_VIEW}",
+                        v.view_name,
+                        v.match_cidrs.len()
+                    ));
+                }
+                cidrs.push(v.match_cidrs.iter().collect());
+            }
+            for k in &v.transfer_bind_keys {
+                if !bound.insert(k.as_str()) {
+                    return Err(format!(
+                        "auth zone {name}: transfer key {k} is bound to more than one view"
+                    ));
+                }
+            }
+        }
+        // Order is the snapshot order, which is the order `AuthSet` indexes named views in.
+        ViewMatcher::build_from_strs(&cidrs)
+            .map_err(|e| format!("auth zone {name}: view matcher: {e}"))?;
+    }
+    for z in zones {
+        if z.view_name.is_empty() && !z.match_cidrs.is_empty() {
+            return Err(format!(
+                "auth zone {}: match_cidrs on a default view",
+                z.name
+            ));
+        }
+        if !z.view_name.is_empty() && z.family_id.is_empty() {
+            return Err(format!(
+                "auth zone {}: named view without family_id",
+                z.name
+            ));
+        }
+        if split && z.zone_id.is_empty() {
+            return Err(format!(
+                "auth zone {}: zone_id is required when the snapshot has a split family",
+                z.name
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Structural checks of every hosted zone; a failure rejects the whole snapshot.
 pub fn validate(zones: &[proto::AuthZone]) -> Result<(), String> {
-    let mut names = HashSet::new();
     for z in zones {
         let n = &z.name;
         if !n.ends_with('.') || n == "." || n.to_ascii_lowercase() != *n || from_ascii(n).is_none()
@@ -53,8 +211,8 @@ pub fn validate(zones: &[proto::AuthZone]) -> Result<(), String> {
                 "auth zone {n:?}: name must be absolute, lowercase and not the root"
             ));
         }
-        if !names.insert(n.as_str()) {
-            return Err(format!("auth zone {n} listed twice"));
+        if state_of(z).is_none() {
+            return Err(format!("auth zone {n}: unknown view state {}", z.state));
         }
         if !matches!(
             proto::AuthZoneKind::try_from(z.kind),
@@ -62,9 +220,16 @@ pub fn validate(zones: &[proto::AuthZone]) -> Result<(), String> {
         ) {
             return Err(format!("auth zone {n}: kind unspecified"));
         }
-        match &z.image {
-            Some(b) if is_sha256_hex(&b.sha256) => {}
-            _ => return Err(format!("auth zone {n}: image blob missing or not 64 hex")),
+        let no_data = is_unavailable(z) && z.image.is_none();
+        if no_data {
+            if !z.deltas.is_empty() {
+                return Err(format!("auth zone {n}: deltas without an image"));
+            }
+        } else {
+            match &z.image {
+                Some(b) if is_sha256_hex(&b.sha256) => {}
+                _ => return Err(format!("auth zone {n}: image blob missing or not 64 hex")),
+            }
         }
         for d in &z.deltas {
             if !d.blob.as_ref().is_some_and(|b| is_sha256_hex(&b.sha256)) {
@@ -91,7 +256,7 @@ pub fn validate(zones: &[proto::AuthZone]) -> Result<(), String> {
             Some(d) => d.from_serial == z.image_serial,
             None => z.image_serial == z.serial,
         };
-        if !on_image {
+        if !on_image && !no_data {
             return Err(format!(
                 "auth zone {n}: deltas after the image do not start at image_serial"
             ));
@@ -106,7 +271,8 @@ pub fn validate(zones: &[proto::AuthZone]) -> Result<(), String> {
             .map(|t| &t.tsig_key)
             .chain(z.notify.iter().map(|t| &t.tsig_key))
             .chain(&z.update_tsig_keys)
-            .chain(&z.primary_tsig_keys);
+            .chain(&z.primary_tsig_keys)
+            .chain(&z.transfer_bind_keys);
         if let Some(k) = keys
             .filter(|k| !k.is_empty())
             .find(|k| !k.ends_with('.') || from_ascii(k).is_none())
@@ -127,7 +293,39 @@ pub fn validate(zones: &[proto::AuthZone]) -> Result<(), String> {
             }
         }
     }
-    Ok(())
+    validate_families(zones)
+}
+
+/// The id the loader keys `z` by: its `zone_id`, or the name-derived legacy id.
+fn id_of(z: &proto::AuthZone, origin: &[u8]) -> ZoneId {
+    if z.zone_id.is_empty() {
+        ViewIdent::legacy(origin).zone_id
+    } else {
+        z.zone_id.as_str().into()
+    }
+}
+
+/// The previous view `z` continues. Reuse and delta advance are keyed by view id, never by origin
+/// or serial: two views of one origin may hold equal serials and different data. Only a zone
+/// without an id, in a snapshot without a split family, falls back to its name, and then only to
+/// a previous family that was not split either.
+fn previous<'p>(
+    prev: &'p AuthSet,
+    z: &proto::AuthZone,
+    origin: &[u8],
+    id: &str,
+    split: bool,
+) -> Option<&'p Arc<Zone>> {
+    let by_id = prev
+        .by_id(id)
+        .filter(|o| o.origin() == origin && !o.placeholder);
+    if by_id.is_some() || !z.zone_id.is_empty() || split {
+        return by_id;
+    }
+    prev.family(origin)
+        .filter(|f| !f.is_split())
+        .map(|f| &f.default)
+        .filter(|o| !o.placeholder)
 }
 
 /// Builds the set for `zones` (already validated), reusing what `prev` holds.
@@ -139,15 +337,17 @@ pub fn load(
     let mut counts = LoadCounts::default();
     let mut changed = Vec::new();
     let mut out = Vec::with_capacity(zones.len());
+    let split = has_split_family(zones);
     for z in zones {
         let origin: Box<[u8]> = from_ascii(&z.name)
             .ok_or_else(|| LoadError::Chain(format!("auth zone {:?}: bad name", z.name)))?
             .into();
-        let old = prev.get(&origin);
-        if old.is_none_or(|o| o.serial() != z.serial) {
-            changed.push((origin.clone(), z.serial));
+        let id = id_of(z, &origin);
+        let old = previous(prev, z, &origin, &id, split);
+        if !is_unavailable(z) && old.is_none_or(|o| o.serial() != z.serial) {
+            changed.push((id.clone(), z.serial));
         }
-        let zone = load_zone(z, &origin, old, blobs, &mut counts)?;
+        let zone = load_zone(z, &origin, &id, old, blobs, &mut counts)?;
         out.push(zone);
     }
     let set = AuthSet::from_zones(out).map_err(LoadError::Chain)?;
@@ -170,12 +370,19 @@ fn same_history(old: &Zone, z: &proto::AuthZone) -> bool {
 fn load_zone(
     z: &proto::AuthZone,
     origin: &[u8],
+    id: &ZoneId,
     old: Option<&Arc<Zone>>,
     blobs: &dyn BlobSource,
     counts: &mut LoadCounts,
 ) -> Result<Arc<Zone>, LoadError> {
     let name = &z.name;
-    let policy = Policy::of(z);
+    let policy = Policy::of(z, id);
+    if is_unavailable(z) && z.image.is_none() {
+        let mut zone = Zone::unavailable_placeholder(origin).map_err(|err| zone_err(name, err))?;
+        zone.expired = z.expired;
+        policy.set(&mut zone);
+        return Ok(Arc::new(zone));
+    }
     if let Some(old) = old
         && old.serial() == z.serial
         && same_history(old, z)
@@ -265,8 +472,8 @@ fn load_zone(
 }
 
 /// A zone's transfer ACL, required transfer key, NOTIFY targets, kind, primaries, UPDATE keys,
-/// allow-query ACL and UPDATE source ACL
-/// (already validated).
+/// allow-query ACL, UPDATE source ACL, view identity, bound transfer keys, match CIDRs and
+/// availability (already validated).
 struct Policy {
     allow: Vec<ipnet::IpNet>,
     key: Option<Box<[u8]>>,
@@ -276,6 +483,10 @@ struct Policy {
     update_keys: Vec<Box<[u8]>>,
     allow_query: Option<Acl>,
     update_allow: Option<Acl>,
+    ident: Arc<ViewIdent>,
+    bind_keys: Vec<Box<[u8]>>,
+    match_cidrs: Vec<ipnet::IpNet>,
+    unavailable: bool,
 }
 
 /// `None` for an empty list (inherit); the lists are validated by `snapshot::validate`.
@@ -295,7 +506,7 @@ fn key_wire(name: &str) -> Option<Box<[u8]>> {
 }
 
 impl Policy {
-    fn of(z: &proto::AuthZone) -> Policy {
+    fn of(z: &proto::AuthZone, id: &ZoneId) -> Policy {
         let transfer = z.transfer.as_ref();
         Policy {
             allow: transfer
@@ -329,6 +540,23 @@ impl Policy {
                 .collect(),
             allow_query: acl_of(&z.allow_query_cidrs),
             update_allow: acl_of(&z.update_allow_cidrs),
+            ident: Arc::new(ViewIdent {
+                zone_id: id.clone(),
+                family_id: z.family_id.as_str().into(),
+                view_name: z.view_name.as_str().into(),
+                config_revision: z.config_revision,
+            }),
+            bind_keys: z
+                .transfer_bind_keys
+                .iter()
+                .filter_map(|k| key_wire(k))
+                .collect(),
+            match_cidrs: z
+                .match_cidrs
+                .iter()
+                .filter_map(|c| c.parse::<ipnet::IpNet>().ok())
+                .collect(),
+            unavailable: is_unavailable(z),
         }
     }
 
@@ -341,6 +569,10 @@ impl Policy {
             && zone.update_keys == self.update_keys
             && zone.allow_query == self.allow_query
             && zone.update_allow == self.update_allow
+            && *zone.ident == *self.ident
+            && zone.transfer_bind_keys == self.bind_keys
+            && zone.match_cidrs == self.match_cidrs
+            && zone.unavailable == self.unavailable
     }
 
     fn set(&self, zone: &mut Zone) {
@@ -352,6 +584,10 @@ impl Policy {
         zone.update_keys = self.update_keys.clone();
         zone.allow_query = self.allow_query.clone();
         zone.update_allow = self.update_allow.clone();
+        zone.ident = self.ident.clone();
+        zone.transfer_bind_keys = self.bind_keys.clone();
+        zone.match_cidrs = self.match_cidrs.clone();
+        zone.unavailable = self.unavailable;
     }
 }
 

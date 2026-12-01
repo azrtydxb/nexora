@@ -69,7 +69,7 @@ pub fn respond(set: &AuthSet, q: &Question<'_>, out: &mut [u8], limits: Limits) 
     if q.qclass != CLASS_IN {
         return Served::NotHosted;
     }
-    let Some(first_zone) = set.find_for_query(qlower, q.qtype) else {
+    let Some(first_zone) = set.find_for_query(qlower, q.qtype).map(|f| &f.default) else {
         return Served::NotHosted;
     };
     let Some(mut w) = Writer::new(out, limits.max_len, q) else {
@@ -119,7 +119,7 @@ pub fn respond(set: &AuthSet, q: &Question<'_>, out: &mut [u8], limits: Limits) 
                     w.reset();
                     return Served::Done(w.finish(RCODE_SERVFAIL, aa, ra));
                 }
-                let Some(z) = set.find(next) else {
+                let Some(z) = set.find(next).map(|f| &f.default) else {
                     return Served::Done(finish(w, &mut proofs, RCODE_NOERROR, aa, ra));
                 };
                 if !seen.push(next) || z.expired {
