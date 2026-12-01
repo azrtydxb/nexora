@@ -8,10 +8,25 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// The three states of a filter category.
+const (
+	// CategoryOff is in effect for nobody; policy groups keep their selection of it.
+	CategoryOff = "off"
+	// CategoryGroups is in effect only for the policy groups that select it.
+	CategoryGroups = "groups"
+	// CategoryEveryone is in effect for ungrouped clients and for the policy groups that select it.
+	CategoryEveryone = "everyone"
+)
+
+// ValidCategoryMode reports whether mode is one of the three category states.
+func ValidCategoryMode(mode string) bool {
+	return mode == CategoryOff || mode == CategoryGroups || mode == CategoryEveryone
+}
+
 // FilterCategory is the operator state of one catalog category.
 type FilterCategory struct {
 	Key       string
-	Enabled   bool
+	Mode      string // CategoryOff, CategoryGroups or CategoryEveryone
 	Revision  int64
 	UpdatedAt time.Time
 }
@@ -29,11 +44,11 @@ type CatalogList struct {
 	CurrentBlobSHA256      *string
 }
 
-const selectFilterCategories = "select key, enabled, revision, updated_at from filter_categories"
+const selectFilterCategories = "select key, mode, revision, updated_at from filter_categories"
 
 func scanFilterCategory(row pgx.Row) (FilterCategory, error) {
 	var c FilterCategory
-	err := row.Scan(&c.Key, &c.Enabled, &c.Revision, &c.UpdatedAt)
+	err := row.Scan(&c.Key, &c.Mode, &c.Revision, &c.UpdatedAt)
 	return c, err
 }
 
@@ -61,10 +76,10 @@ func LockFilterCategory(ctx context.Context, tx pgx.Tx, key string) (FilterCateg
 	return c, MapError(err)
 }
 
-// SetFilterCategoryEnabled stores the enabled flag and bumps the revision.
-func SetFilterCategoryEnabled(ctx context.Context, tx pgx.Tx, key string, enabled bool) (FilterCategory, error) {
-	c, err := scanFilterCategory(tx.QueryRow(ctx, `update filter_categories set enabled = $2, revision = revision + 1, updated_at = now()
-		where key = $1 returning key, enabled, revision, updated_at`, key, enabled))
+// SetFilterCategoryMode stores the category mode and bumps the revision.
+func SetFilterCategoryMode(ctx context.Context, tx pgx.Tx, key, mode string) (FilterCategory, error) {
+	c, err := scanFilterCategory(tx.QueryRow(ctx, `update filter_categories set mode = $2, revision = revision + 1, updated_at = now()
+		where key = $1 returning key, mode, revision, updated_at`, key, mode))
 	return c, MapError(err)
 }
 

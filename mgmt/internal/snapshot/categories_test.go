@@ -45,7 +45,7 @@ func TestCategoryListsInSnapshots(t *testing.T) {
 		if err := tx.QueryRow(ctx, `insert into filter_lists(name, kind, url, current_blob_sha256) values ('my-list', 'block', 'https://x.test/a', $1) returning id::text`, sha).Scan(&custom); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "update filter_categories set enabled = true where key in ('gambling', 'adult')"); err != nil {
+		if _, err := tx.Exec(ctx, "update filter_categories set mode = 'everyone' where key in ('gambling', 'adult')"); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, "update filter_lists set enabled = false where source_key = 'blp-gambling'"); err != nil {
@@ -72,10 +72,10 @@ func TestCategoryListsInSnapshots(t *testing.T) {
 		}
 		return snap
 	}
-	setCategory := func(key string, enabled bool) {
+	setCategory := func(key, mode string) {
 		t.Helper()
 		if err := st.InTx(ctx, func(tx pgx.Tx) error {
-			_, err := tx.Exec(ctx, "update filter_categories set enabled = $2 where key = $1", key, enabled)
+			_, err := tx.Exec(ctx, "update filter_categories set mode = $2 where key = $1", key, mode)
 			return err
 		}); err != nil {
 			t.Fatal(err)
@@ -106,11 +106,10 @@ func TestCategoryListsInSnapshots(t *testing.T) {
 		t.Fatalf("filter_index_max_bytes = %d", snap.FilterIndexMaxBytes)
 	}
 
-	// A disabled category is off everywhere (#69): its catalog lists leave the global filter and the
-	// policy group that selects it, the group keeps its selection, and re-enabling restores exactly
-	// the sources that were enabled (blp-gambling stays off).
-	setCategory("adult", false)
-	setCategory("gambling", false)
+	// Off: the category is in effect for nobody (#69). Its catalog lists leave the global filter and the
+	// policy group that selects it, and the group keeps its selection.
+	setCategory("adult", store.CategoryOff)
+	setCategory("gambling", store.CategoryOff)
 	off := build()
 	if len(off.Filter.BlocklistRefs) != 1 || off.Filter.BlocklistRefs[0].Blob.Name != "my-list" {
 		t.Fatalf("global refs with the categories off: %v", off.Filter.BlocklistRefs)
@@ -122,20 +121,34 @@ func TestCategoryListsInSnapshots(t *testing.T) {
 	if err := st.InTx(ctx, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, "select category_keys from policy_groups where name = 'kids'").Scan(&keys)
 	}); err != nil || len(keys) != 1 || keys[0] != "adult" {
-		t.Fatalf("group selection must survive disabling the category: %v %v", keys, err)
+		t.Fatalf("group selection must survive turning the category off: %v %v", keys, err)
 	}
-	setCategory("adult", true)
-	setCategory("gambling", true)
+
+	// Groups only: the selecting group gets its sources, ungrouped clients get none. gambling is
+	// selected by no group, so in mode groups it is in effect for nobody.
+	setCategory("adult", store.CategoryGroups)
+	setCategory("gambling", store.CategoryGroups)
+	only := build()
+	if len(only.Filter.BlocklistRefs) != 1 || only.Filter.BlocklistRefs[0].Blob.Name != "my-list" {
+		t.Fatalf("global refs in mode groups: %v (ungrouped clients get no category list)", only.Filter.BlocklistRefs)
+	}
+	if len(only.PolicyGroups[0].BlocklistRefs) != 1 || only.PolicyGroups[0].BlocklistRefs[0].Blob.Name != "catalog:adult:hagezi-nsfw" {
+		t.Fatalf("group refs in mode groups: %v", only.PolicyGroups[0].BlocklistRefs)
+	}
+
+	// Everyone: ungrouped clients get the category too; blp-gambling, switched off on its own, stays out.
+	setCategory("adult", store.CategoryEveryone)
+	setCategory("gambling", store.CategoryEveryone)
 	on := build()
 	if len(on.PolicyGroups[0].BlocklistRefs) != 1 || on.PolicyGroups[0].BlocklistRefs[0].Blob.Name != "catalog:adult:hagezi-nsfw" {
-		t.Fatalf("group refs after re-enable: %v", on.PolicyGroups[0].BlocklistRefs)
+		t.Fatalf("group refs in mode everyone: %v", on.PolicyGroups[0].BlocklistRefs)
 	}
 	for _, r := range on.Filter.BlocklistRefs {
 		if r.Blob.Name == "catalog:gambling:blp-gambling" {
-			t.Fatalf("re-enabling the category re-enabled a source switched off on its own: %v", on.Filter.BlocklistRefs)
+			t.Fatalf("a source switched off on its own came back: %v", on.Filter.BlocklistRefs)
 		}
 	}
 	if len(on.Filter.BlocklistRefs) != 4 {
-		t.Fatalf("global refs after re-enable: %v", on.Filter.BlocklistRefs)
+		t.Fatalf("global refs in mode everyone: %v", on.Filter.BlocklistRefs)
 	}
 }

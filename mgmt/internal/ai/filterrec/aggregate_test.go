@@ -51,7 +51,7 @@ func seedGuest(t *testing.T, st *store.Store) store.PolicyGroup {
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "insert into filter_categories(key, enabled) values ('malware', false)"); err != nil {
+		if _, err := tx.Exec(ctx, "insert into filter_categories(key, mode) values ('malware', 'off')"); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `insert into filter_lists(name, kind, url, enabled, category_key, source_key, managed_by_catalog,

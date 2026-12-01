@@ -81,7 +81,7 @@ func TestAllowlistBeatsCategory(t *testing.T) {
 	}
 }
 
-// TestDisableCategoryEverywhere covers #69: a disabled category blocks nothing for any client,
+// TestDisableCategoryEverywhere covers #69: a category that is off blocks nothing for any client,
 // including a policy group that selects it; the group keeps its selection and re-enabling the
 // category restores exactly the sources that were enabled before.
 func TestDisableCategoryEverywhere(t *testing.T) {
@@ -120,9 +120,18 @@ func TestDisableCategoryEverywhere(t *testing.T) {
 	if len(groups) != 1 || len(groups[0].CategoryKeys) != 1 || groups[0].CategoryKeys[0] != "gambling" {
 		t.Fatalf("group selection after disabling the category: %+v", groups)
 	}
-	if s.api.FilterCategory("gambling").Enabled {
-		t.Fatal("category reads as enabled")
+	if c := s.api.FilterCategory("gambling"); c.Enabled || c.Mode != "off" {
+		t.Fatalf("category reads as %q (enabled=%v), want off", c.Mode, c.Enabled)
 	}
+
+	// Groups only: the selecting group gets the category, ungrouped clients do not.
+	if code, reason := s.api.SetFilterCategoryMode("gambling", "groups", nil, false); code != http.StatusOK {
+		t.Fatalf("gambling -> groups only: %d %s", code, reason)
+	}
+	waitLatestApplied(t, s.api, s.node)
+	s.want(t, "127.0.0.2", "casino.off.test.", "0.0.0.0")
+	s.want(t, "127.0.0.2", "bets.off.test.", unblocked)
+	s.want(t, "127.0.0.1", "casino.off.test.", unblocked)
 
 	if code, reason := s.api.SetFilterCategory("gambling", true, nil, false); code != http.StatusOK {
 		t.Fatalf("re-enable gambling -> %d %s", code, reason)

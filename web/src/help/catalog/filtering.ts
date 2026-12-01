@@ -45,7 +45,7 @@ export const filteringHelp: HelpArea = {
       effect: "Rebuilds the filter index on every resolver.",
     },
     "allowlist-input": {
-      text: "A domain that is never blocked, with all of its subdomains, for clients in no policy group. Allowlist entries beat every blocklist and category block; a policy group has its own allowlist.",
+      text: "A domain that is never blocked, with all of its subdomains, for every client, policy groups included. Allowlist entries beat every blocklist and category block; a policy group can add its own allowlist.",
       range: "A domain name of at most 253 characters",
       effect: "Saving publishes a new configuration.",
       topic: "filtering",
@@ -56,15 +56,15 @@ export const filteringHelp: HelpArea = {
     "categories-search": {
       text: "Shows only the categories whose name, or one of whose sources, matches. Matching categories open while you search. It changes nothing.",
     },
-    "category-toggle": {
-      text: "Turns every enabled source of this category on or off for clients that are in no policy group. Sources marked not free for commercial use ask for confirmation.",
+    "category-mode": {
+      text: "Off puts the category in effect for nobody, policy groups that select it included; they keep their selection. Groups only puts its enabled sources in effect only for the policy groups that select it. Everyone also applies them to clients in no policy group; a group that does not select the category still does not get it. Sources not free for commercial use ask for confirmation when they come into effect.",
       default: "Off",
       effect: "Rebuilds the filter index on every resolver.",
       topic: "filtering",
       anchor: "categories-and-licenses",
     },
     "source-toggle": {
-      text: "Turns one source of this category on or off. A source blocks only while its category is on, or for a policy group that selects the category. Sources not free for commercial use ask for confirmation.",
+      text: "Turns one source of this category on or off. A source blocks only while its category is Everyone, or Groups only and a policy group selects it. Sources not free for commercial use ask for confirmation.",
       default: "Set per source by the built-in catalog",
       effect: "Rebuilds the filter index on every resolver.",
       topic: "filtering",
@@ -119,14 +119,14 @@ export const filteringHelp: HelpArea = {
       anchor: "policies",
     },
     "group-categories": {
-      text: "Filter categories whose enabled sources block for this group, whether or not the category is on globally. Sources not free for commercial use ask for confirmation.",
+      text: "Filter categories whose enabled sources block for this group. A category set to Off blocks for nobody, so selecting it has no effect until it is Groups only or Everyone. Sources not free for commercial use ask for confirmation when they come into effect.",
       range: "Up to 64 categories",
       effect: "Rebuilds the filter index on every resolver.",
       topic: "filtering",
       anchor: "categories-and-licenses",
     },
     "group-allowlist": {
-      text: "Domains never blocked for this group's clients, one per line; subdomains are allowed too. The global allowlist does not apply to them.",
+      text: "Domains never blocked for this group's clients, one per line; subdomains are allowed too. The global allowlist applies to them as well.",
       range: "Up to 10,000 domains",
       topic: "filtering",
       anchor: "allowlist",

@@ -18,6 +18,7 @@ import (
 
 type categoryOut struct {
 	Key      string `json:"key"`
+	Mode     string `json:"mode"`
 	Enabled  bool   `json:"enabled"`
 	Revision int64  `json:"revision"`
 	Sources  []struct {
@@ -135,25 +136,10 @@ func TestFilterCategoriesAPI(t *testing.T) {
 		t.Fatalf("sources changed: %+v", src)
 	}
 
-	// Policy groups: category keys, the license guard and no catalog lists by id.
-	// A disabled category is off for groups too, so selecting it needs no acknowledgement yet (#69).
-	if code := op.do(http.MethodPost, "/policy-groups", map[string]any{"name": "dormant", "cidrs": []string{"10.49.0.0/16"}, "category_keys": []string{"adult"}}, &e422); code != http.StatusCreated {
-		t.Fatalf("group selecting a disabled category -> %d %+v", code, e422)
-	}
-	adult := findCategory(t, op, "adult")
-	if code := op.do(http.MethodPut, "/filter-categories/adult", map[string]any{"enabled": true, "revision": adult.Revision, "acknowledge_license": true}, nil); code != http.StatusOK {
-		t.Fatalf("enable adult -> %d", code)
-	}
-	group := map[string]any{"name": "kids", "cidrs": []string{"10.50.0.0/16"}, "category_keys": []string{"adult"}}
-	if code := op.do(http.MethodPost, "/policy-groups", group, &e422); code != http.StatusUnprocessableEntity || e422.Code != "license_acknowledgement_required" {
-		t.Fatalf("group with OISD-backed adult without acknowledgement -> %d %+v", code, e422)
-	}
-	group["acknowledge_license"] = true
-	var created struct {
-		CategoryKeys []string `json:"category_keys"`
-	}
-	if code := op.do(http.MethodPost, "/policy-groups", group, &created); code != http.StatusCreated || len(created.CategoryKeys) != 1 {
-		t.Fatalf("group with acknowledgement -> %d %+v", code, created)
+	// Policy groups: category keys and no catalog lists by id. The license guard is in
+	// TestFilterCategoryModesAndLicense; a category that is off needs none when a group selects it.
+	if code := op.do(http.MethodPost, "/policy-groups", map[string]any{"name": "kids", "cidrs": []string{"10.50.0.0/16"}, "category_keys": []string{"adult"}}, &e422); code != http.StatusCreated {
+		t.Fatalf("group selecting a category that is off -> %d %+v", code, e422)
 	}
 	if code := op.do(http.MethodPost, "/policy-groups", map[string]any{"name": "k2", "cidrs": []string{"10.51.0.0/16"}, "category_keys": []string{"no-such"}}, &e422); code != http.StatusUnprocessableEntity || e422.Code != "unknown_category" {
 		t.Fatalf("unknown category -> %d %+v", code, e422)
@@ -200,5 +186,79 @@ func TestEngineStatsFilterIndex(t *testing.T) {
 	if code := viewer.do(http.MethodGet, "/engines/"+id.String()+"/stats", nil, &out); code != http.StatusOK || out.FilterIndex == nil ||
 		out.FilterIndex.Entries != 5 || out.FilterIndex.MaxBytes != 64<<20 || out.FilterIndex.Blocked != 250 || out.FilterIndex.CPU != "cortex-a76" || out.FilterIndex.At == "" {
 		t.Fatalf("newest sample -> %d %+v", code, out.FilterIndex)
+	}
+}
+
+// A category has three modes; a source needs the licence acknowledgement when it comes into effect,
+// from the category side (switching a category on) or from the group side (a group selecting it).
+func TestFilterCategoryModesAndLicense(t *testing.T) {
+	op, _, _ := categoryClients(t)
+	var e apiErr
+	put := func(key string, body map[string]any, out any) int {
+		t.Helper()
+		body["revision"] = findCategory(t, op, key).Revision
+		return op.do(http.MethodPut, "/filter-categories/"+key, body, out)
+	}
+	mustPut := func(key string, body map[string]any, want string) {
+		t.Helper()
+		var got categoryOut
+		if code := put(key, body, &got); code != http.StatusOK || got.Mode != want || got.Enabled != (want == "everyone") {
+			t.Fatalf("PUT %s %v -> %d mode=%q enabled=%v, want mode %s", key, body, code, got.Mode, got.Enabled, want)
+		}
+	}
+	needsAck := func(code int, e apiErr) bool {
+		return code == http.StatusUnprocessableEntity && e.Code == "license_acknowledgement_required"
+	}
+	group := func(name, cidr, category string, ack bool) (int, apiErr) {
+		var e apiErr
+		code := op.do(http.MethodPost, "/policy-groups", map[string]any{"name": name, "cidrs": []string{cidr}, "category_keys": []string{category}, "acknowledge_license": ack}, &e)
+		return code, e
+	}
+
+	if c := findCategory(t, op, "adult"); c.Mode != "off" || c.Enabled {
+		t.Fatalf("a new install starts off: %+v", c)
+	}
+	// Groups only with no group selecting it: nothing comes into effect, no acknowledgement.
+	mustPut("adult", map[string]any{"mode": "groups"}, "groups")
+	// Group side: the first group to select it brings the OISD-backed sources into effect.
+	if code, e := group("g1", "10.60.0.0/16", "adult", false); !needsAck(code, e) {
+		t.Fatalf("first group selecting a groups-only category without acknowledgement -> %d %+v", code, e)
+	}
+	if code, e := group("g1", "10.60.0.0/16", "adult", true); code != http.StatusCreated {
+		t.Fatalf("first group with acknowledgement -> %d %+v", code, e)
+	}
+	// Already in effect through g1: a second group and the move to everyone need none.
+	if code, e := group("g2", "10.61.0.0/16", "adult", false); code != http.StatusCreated {
+		t.Fatalf("second group (already in effect) -> %d %+v", code, e)
+	}
+	mustPut("adult", map[string]any{"mode": "everyone"}, "everyone")
+	mustPut("adult", map[string]any{"mode": "groups"}, "groups")
+	mustPut("adult", map[string]any{"mode": "off"}, "off")
+	// Category side: groups select it, so switching it on brings the sources into effect.
+	if code := put("adult", map[string]any{"mode": "groups"}, &e); !needsAck(code, e) {
+		t.Fatalf("off -> groups with selecting groups, no acknowledgement -> %d %+v", code, e)
+	}
+	if code := put("adult", map[string]any{"mode": "everyone"}, &e); !needsAck(code, e) {
+		t.Fatalf("off -> everyone, no acknowledgement -> %d %+v", code, e)
+	}
+	mustPut("adult", map[string]any{"mode": "groups", "acknowledge_license": true}, "groups")
+
+	// Compatibility flag: enabled maps to everyone or off, and mode wins when both are sent.
+	mustPut("adult", map[string]any{"enabled": false}, "off")
+	mustPut("adult", map[string]any{"enabled": true, "acknowledge_license": true}, "everyone")
+	mustPut("adult", map[string]any{"enabled": false, "mode": "groups"}, "groups")
+	if code := put("adult", map[string]any{"acknowledge_license": true}, &e); code != http.StatusBadRequest {
+		t.Fatalf("neither mode nor enabled -> %d", code)
+	}
+	if code := put("adult", map[string]any{"mode": "sometimes"}, &e); code != http.StatusBadRequest {
+		t.Fatalf("unknown mode -> %d", code)
+	}
+
+	// A group selecting a category that is off needs no acknowledgement; switching it on does.
+	if code, e := group("g3", "10.62.0.0/16", "ads-tracking", false); code != http.StatusCreated {
+		t.Fatalf("group selecting an off category -> %d %+v", code, e)
+	}
+	if code := put("ads-tracking", map[string]any{"mode": "groups"}, &e); !needsAck(code, e) {
+		t.Fatalf("off -> groups for the selected OISD category without acknowledgement -> %d %+v", code, e)
 	}
 }

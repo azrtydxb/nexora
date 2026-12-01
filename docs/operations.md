@@ -1732,14 +1732,38 @@ The perf gate (`.github/workflows/perf-gate.yml`, tool in `bench/cmd/perfgate`):
 - **Catalog**: the category catalog (`mgmt/internal/catalog/catalog.yaml`) is
   embedded in `nexora-mgmt`, read-only, and ships with releases; every
   instance syncs it into the database at start. Categories are off after
-  install. Enable them under Filtering, Categories in the GUI or with
+  install. Set them under Filtering, Categories in the GUI or with
   `PUT /api/v1/filter-categories/{key}`; each source can be toggled.
+- **Modes**: a category is in one of three states, `mode` in the API.
+  `off`: in effect for nobody, policy groups that select it included (they
+  keep their selection). `groups`: in effect only for the policy groups that
+  select it; clients in no group do not get it. `everyone`: clients in no
+  group get it, and so do the groups that select it. A policy group replaces
+  the global block lists, so a group that does not select an `everyone`
+  category does not get it. Individual source toggles work in every mode;
+  switching a category off and back on restores exactly the sources that were
+  enabled, and never re-enables one switched off on its own. The allowlist
+  (global and a group's own) applies to every client in every mode and beats
+  every category.
+- **API**: `GET /api/v1/filter-categories` returns `mode` and, for
+  compatibility, `enabled` (true exactly when `mode` is `everyone`).
+  `PUT /api/v1/filter-categories/{key}` takes `mode`; the older `enabled` flag
+  still works (`true` is `everyone`, `false` is `off`) and `mode` wins when
+  both are sent. One of them is required (400 otherwise). A migration
+  (`01307_filter_category_mode.sql`) keeps existing installs unchanged: an enabled
+  category becomes `everyone`, a disabled one that a policy group selects
+  becomes `groups`, any other becomes `off`.
 - **Licenses**: every source lists its license and attribution in the catalog
   and the GUI. Sources with `commercial_use: false` (for example OISD and
   URLhaus) are only enabled with `acknowledge_license: true` (the GUI shows
   the license notice first); the acknowledgement is stored on the list and
   recorded in the audit log (`acknowledged_licenses`). Otherwise the request
-  fails with 422 `license_acknowledgement_required`.
+  fails with 422 `license_acknowledgement_required`. The acknowledgement is
+  due when a source comes into effect: when its category becomes `everyone`,
+  or becomes `groups` while a policy group selects it (category side), or when
+  the first policy group selects a `groups` category (group side, on the
+  policy group request). Selecting a category that is `off`, or one already in
+  effect, needs none.
 - **Mirror**: `NEXORA_CATALOG_MIRROR` fetches every catalog source from
   `<mirror>/<source key>` instead of the upstream URL (air-gapped installs,
   tests).
@@ -1776,8 +1800,8 @@ The perf gate (`.github/workflows/perf-gate.yml`, tool in `bench/cmd/perfgate`):
   (kw uses request 2, limit 4): with a small request the build is starved on busy
   nodes — on kw a 250m request left the control-plane node's rebuild at
   2.1–2.6 s, against 1.3–1.5 s with request 2.
-- **Staleness**: `nexora_mgmt_filter_category_stale{category}` is 1 when an
-  enabled category has an enabled source whose last refresh failed or is
+- **Staleness**: `nexora_mgmt_filter_category_stale{category}` is 1 when a
+  category that is not `off` has an enabled source whose last refresh failed or is
   older than two refresh intervals; the GUI marks the category stale. Blocking
   continues with the last good copy of the list.
 

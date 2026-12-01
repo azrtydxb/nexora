@@ -1921,6 +1921,14 @@ export interface components {
       key: string;
       name: string;
       description: string;
+      /**
+       * @description off: in effect for nobody (policy groups keep their selection of the category).
+       *     groups: in effect only for the policy groups that select it.
+       *     everyone: in effect for ungrouped clients and for the policy groups that select it.
+       * @enum {string}
+       */
+      mode: "off" | "groups" | "everyone";
+      /** @description compatibility alias, true exactly when mode is everyone */
       enabled: boolean;
       /** @description an enabled source failed its last refresh or is older than two intervals */
       stale: boolean;
@@ -1928,8 +1936,15 @@ export interface components {
       revision: number;
       sources: components["schemas"]["FilterCategorySource"][];
     };
+    /**
+     * @description Send mode, or the compatibility flag enabled (true means everyone, false means off).
+     *     When both are sent, mode wins. One of them is required.
+     */
     FilterCategoryUpdate: {
-      enabled: boolean;
+      /** @enum {string} */
+      mode?: "off" | "groups" | "everyone";
+      /** @description compatibility: true is mode everyone, false is mode off; ignored when mode is sent */
+      enabled?: boolean;
       /** Format: int64 */
       revision: number;
       /** @default false */

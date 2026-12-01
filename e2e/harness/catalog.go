@@ -30,6 +30,7 @@ type CategorySource struct {
 
 type CategoryView struct {
 	Key      string           `json:"key"`
+	Mode     string           `json:"mode"`
 	Enabled  bool             `json:"enabled"`
 	Stale    bool             `json:"stale"`
 	Revision int64            `json:"revision"`
@@ -56,11 +57,21 @@ func (a *API) FilterCategory(key string) CategoryView {
 	return CategoryView{}
 }
 
-// SetFilterCategory enables or disables a category (and sources) at its current revision and
-// returns the status and the error code of a refusal.
+// SetFilterCategory switches a category to everyone (enabled) or off and toggles sources, at its
+// current revision; it returns the status and the error code of a refusal.
 func (a *API) SetFilterCategory(key string, enabled bool, sources map[string]bool, acknowledge bool) (int, string) {
 	a.T.Helper()
-	body := map[string]any{"enabled": enabled, "revision": a.FilterCategory(key).Revision, "acknowledge_license": acknowledge}
+	mode := "off"
+	if enabled {
+		mode = "everyone"
+	}
+	return a.SetFilterCategoryMode(key, mode, sources, acknowledge)
+}
+
+// SetFilterCategoryMode sets a category's mode (off, groups or everyone) and toggles sources.
+func (a *API) SetFilterCategoryMode(key, mode string, sources map[string]bool, acknowledge bool) (int, string) {
+	a.T.Helper()
+	body := map[string]any{"mode": mode, "revision": a.FilterCategory(key).Revision, "acknowledge_license": acknowledge}
 	if len(sources) > 0 {
 		var toggles []map[string]any
 		for k, v := range sources {

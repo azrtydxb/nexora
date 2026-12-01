@@ -15,8 +15,11 @@ test("operator enables categories, toggles a source and acknowledges the OISD no
   ).toBeVisible();
 
   const gambling = () => page.getByTestId("category-gambling");
-  const gamblingSwitch = () =>
-    gambling().getByRole("switch", { name: "Enable Gambling", exact: true });
+  const gamblingMode = (label: string) =>
+    gambling().getByRole("radio", {
+      name: `${label} for Gambling`,
+      exact: true,
+    });
   // Collapsed by default: the source table is hidden, the summary and switch are in the row.
   await page.evaluate(() =>
     localStorage.removeItem("nexora-categories-expanded"),
@@ -30,10 +33,11 @@ test("operator enables categories, toggles a source and acknowledges the OISD no
     "aria-expanded",
     "false",
   );
-  await gamblingSwitch().click(); // toggling from the collapsed row
-  await expect(gamblingSwitch()).toBeChecked();
-  await gamblingSwitch().click();
-  await expect(gamblingSwitch()).not.toBeChecked();
+  await expect(gamblingMode("Off")).toBeChecked();
+  await gamblingMode("Everyone").click(); // changing the mode from the collapsed row
+  await expect(gamblingMode("Everyone")).toBeChecked();
+  await gamblingMode("Off").click();
+  await expect(gamblingMode("Off")).toBeChecked();
   await expect(page.getByTestId("source-row-hagezi-gambling")).toBeHidden();
   await page.getByTestId("category-toggle-gambling").click();
   await expect(page.getByTestId("category-toggle-gambling")).toHaveAttribute(
@@ -44,10 +48,12 @@ test("operator enables categories, toggles a source and acknowledges the OISD no
 
   await expect(gambling()).toContainText("GPL-3.0");
   await expect(gambling()).toContainText("HaGeZi DNS Blocklists");
-  await gamblingSwitch().click();
-  await expect(gamblingSwitch()).toBeChecked();
+  await gamblingMode("Groups only").click();
+  await expect(gamblingMode("Groups only")).toBeChecked();
+  await gamblingMode("Everyone").click();
+  await expect(gamblingMode("Everyone")).toBeChecked();
   await page.reload();
-  await expect(gamblingSwitch()).toBeChecked();
+  await expect(gamblingMode("Everyone")).toBeChecked();
 
   await page.getByTestId("source-toggle-blp-gambling").click();
   await expect(
@@ -59,37 +65,37 @@ test("operator enables categories, toggles a source and acknowledges the OISD no
   ).not.toBeChecked();
   await expect(page.getByTestId("source-toggle-hagezi-gambling")).toBeChecked();
 
-  await gamblingSwitch().click();
-  await expect(gamblingSwitch()).not.toBeChecked();
+  await gamblingMode("Off").click();
+  await expect(gamblingMode("Off")).toBeChecked();
   await page.reload();
-  await expect(gamblingSwitch()).not.toBeChecked();
+  await expect(gamblingMode("Off")).toBeChecked();
 
   const ads = () => page.getByTestId("category-ads-tracking");
-  const adsSwitch = () =>
-    ads().getByRole("switch", {
-      name: "Enable Ads and tracking",
+  const adsEveryone = () =>
+    ads().getByRole("radio", {
+      name: "Everyone for Ads and tracking",
       exact: true,
     });
   await page.getByTestId("category-toggle-ads-tracking").click();
   await expect(
     ads().getByTestId("source-noncommercial-oisd-big"),
   ).toBeVisible();
-  await adsSwitch().click();
+  await adsEveryone().click();
   const notice = page.getByRole("dialog", { name: "License notice" });
   await expect(notice).toContainText(
     "OISD lists are not free for commercial use",
   );
   await notice.getByRole("button", { name: "Cancel" }).click();
   await expect(notice).toBeHidden();
-  await expect(adsSwitch()).not.toBeChecked();
-  await adsSwitch().click();
+  await expect(adsEveryone()).not.toBeChecked();
+  await adsEveryone().click();
   await page
     .getByRole("dialog", { name: "License notice" })
     .getByRole("button", { name: "Acknowledge and enable" })
     .click();
-  await expect(adsSwitch()).toBeChecked();
+  await expect(adsEveryone()).toBeChecked();
   await page.reload();
-  await expect(adsSwitch()).toBeChecked();
+  await expect(adsEveryone()).toBeChecked();
 });
 
 test("viewer sees the catalog read-only", async ({ page }) => {
@@ -103,8 +109,8 @@ test("viewer sees the catalog read-only", async ({ page }) => {
   await page.getByTestId("category-toggle-malware").click();
   await expect(page.getByTestId("category-malware")).toContainText("abuse.ch");
   await expect(
-    page.getByTestId("category-malware").getByRole("switch", {
-      name: "Enable Malware and threat intelligence",
+    page.getByTestId("category-malware").getByRole("radio", {
+      name: "Everyone for Malware and threat intelligence",
       exact: true,
     }),
   ).toBeDisabled();
@@ -116,6 +122,17 @@ test("categories in policy groups", async ({ page }) => {
     env("NEXORA_E2E_OPERATOR_USER"),
     env("NEXORA_E2E_OPERATOR_PASSWORD"),
   );
+  await page.getByTestId("nav-filter-categories").click();
+  await page
+    .getByTestId("category-adult")
+    .getByRole("radio", { name: "Groups only for Adult content", exact: true })
+    .click();
+  await expect(
+    page.getByTestId("category-adult").getByRole("radio", {
+      name: "Groups only for Adult content",
+      exact: true,
+    }),
+  ).toBeChecked();
   await page.getByTestId("nav-policies").click();
   const name = `cat-${Date.now()}`;
   await page.getByRole("button", { name: "New group" }).click();

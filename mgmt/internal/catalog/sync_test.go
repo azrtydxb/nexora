@@ -30,8 +30,8 @@ func TestSyncCreatesManagedListsAndIsIdempotent(t *testing.T) {
 		t.Fatalf("categories %d err %v", len(cats), err)
 	}
 	for _, cat := range cats {
-		if cat.Enabled {
-			t.Errorf("category %s enabled on a new install", cat.Key)
+		if cat.Mode != store.CategoryOff {
+			t.Errorf("category %s not off on a new install", cat.Key)
 		}
 	}
 	lists, err := store.ListCatalogLists(ctx, st.Pool)

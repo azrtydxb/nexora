@@ -56,7 +56,7 @@ func (s catalogState) categoryOut(cat catalog.Category) (FilterCategory, error) 
 	if !ok {
 		return FilterCategory{}, fmt.Errorf("filter catalog not synced: category %s has no row", cat.Key)
 	}
-	out := FilterCategory{Key: cat.Key, Name: cat.Name, Description: cat.Description, Enabled: row.Enabled, Revision: row.Revision,
+	out := FilterCategory{Key: cat.Key, Name: cat.Name, Description: cat.Description, Mode: FilterCategoryMode(row.Mode), Enabled: row.Mode == store.CategoryEveryone, Revision: row.Revision,
 		Sources: make([]FilterCategorySource, 0, len(cat.Sources))}
 	for _, src := range cat.Sources {
 		l, err := s.list(cat.Key, src.Key)
@@ -67,7 +67,7 @@ func (s catalogState) categoryOut(cat catalog.Category) (FilterCategory, error) 
 			Format: FilterCategorySourceFormat(src.Format), ArchiveMember: src.ArchiveMember, License: src.License,
 			LicenseUrl: src.LicenseURL, Attribution: src.Attribution, CommercialUse: src.CommercialUse, Notice: src.Notice,
 			Enabled: l.Enabled, ListId: l.ID, EntryCount: l.EntryCount, LastSuccessAt: l.LastSuccessAt, LastError: l.LastError, Stale: l.Stale})
-		out.Stale = out.Stale || (row.Enabled && l.Enabled && l.Stale)
+		out.Stale = out.Stale || (row.Mode != store.CategoryOff && l.Enabled && l.Stale)
 	}
 	return out, nil
 }
@@ -86,6 +86,36 @@ func (h *handlers) ListFilterCategories(ctx context.Context, _ ListFilterCategor
 		out = append(out, c)
 	}
 	return out, nil
+}
+
+// categoryInEffect reports whether a category in mode is in effect for anyone: for everyone, or only
+// for the policy groups that select it (inGroups reports whether any does).
+func categoryInEffect(mode string, inGroups bool) bool {
+	return mode == store.CategoryEveryone || mode == store.CategoryGroups && inGroups
+}
+
+// requestedMode resolves the mode of an update: mode when sent, else the compatibility flag enabled
+// (true is everyone, false is off).
+func requestedMode(body *FilterCategoryUpdate) (string, error) {
+	switch {
+	case body.Mode != nil:
+		if m := string(*body.Mode); store.ValidCategoryMode(m) {
+			return m, nil
+		}
+		return "", coded(http.StatusBadRequest, "invalid_mode", "mode must be off, groups or everyone")
+	case body.Enabled != nil && *body.Enabled:
+		return store.CategoryEveryone, nil
+	case body.Enabled != nil:
+		return store.CategoryOff, nil
+	}
+	return "", coded(http.StatusBadRequest, "mode_required", "send mode (off, groups or everyone) or enabled")
+}
+
+// categoryInGroups reports whether any policy group selects category key.
+func categoryInGroups(ctx context.Context, tx pgx.Tx, key string) (bool, error) {
+	var used bool
+	err := tx.QueryRow(ctx, "select exists(select 1 from policy_groups where $1 = any(category_keys))", key).Scan(&used)
+	return used, err
 }
 
 // licenseRequired refuses enabling sources that are not free for commercial use without
@@ -117,9 +147,13 @@ func (h *handlers) UpdateFilterCategory(ctx context.Context, req UpdateFilterCat
 			toggles[s.Key] = s.Enabled
 		}
 	}
+	newMode, err := requestedMode(body)
+	if err != nil {
+		return nil, err
+	}
 	acknowledge := body.AcknowledgeLicense != nil && *body.AcknowledgeLicense
 	var out FilterCategory
-	err := h.mutate(ctx, func(tx pgx.Tx) (auth.Change, error) {
+	err = h.mutate(ctx, func(tx pgx.Tx) (auth.Change, error) {
 		row, err := store.LockFilterCategory(ctx, tx, key)
 		if err != nil {
 			return auth.Change{}, err
@@ -128,6 +162,10 @@ func (h *handlers) UpdateFilterCategory(ctx context.Context, req UpdateFilterCat
 			return auth.Change{}, err
 		}
 		st, err := loadCatalogState(ctx, tx)
+		if err != nil {
+			return auth.Change{}, err
+		}
+		inGroups, err := categoryInGroups(ctx, tx, key)
 		if err != nil {
 			return auth.Change{}, err
 		}
@@ -143,11 +181,12 @@ func (h *handlers) UpdateFilterCategory(ctx context.Context, req UpdateFilterCat
 				enabled = v
 			}
 			before[src.Key], after[src.Key] = l.Enabled, enabled
-			// A source is in effect while it is enabled and its category is enabled; a disabled category is
-			// off for every client, policy groups that select it included. One that comes into effect and is
-			// not free for commercial use needs acknowledgement.
-			wasActive := l.Enabled && row.Enabled
-			isActive := enabled && body.Enabled
+			// A source is in effect while it is enabled and its category is in effect: mode everyone, or mode
+			// groups with a policy group that selects it. A category that is off is off for every client,
+			// groups included. One that comes into effect and is not free for commercial use needs
+			// acknowledgement (a group newly selecting a category is checked by checkGroupCategories).
+			wasActive := l.Enabled && categoryInEffect(row.Mode, inGroups)
+			isActive := enabled && categoryInEffect(newMode, inGroups)
 			if isActive && !wasActive && !src.CommercialUse {
 				needAck = append(needAck, src)
 			}
@@ -168,7 +207,7 @@ func (h *handlers) UpdateFilterCategory(ctx context.Context, req UpdateFilterCat
 				}
 			}
 		}
-		if _, err := store.SetFilterCategoryEnabled(ctx, tx, key, body.Enabled); err != nil {
+		if _, err := store.SetFilterCategoryMode(ctx, tx, key, newMode); err != nil {
 			return auth.Change{}, err
 		}
 		if st, err = loadCatalogState(ctx, tx); err != nil {
@@ -178,8 +217,8 @@ func (h *handlers) UpdateFilterCategory(ctx context.Context, req UpdateFilterCat
 			return auth.Change{}, err
 		}
 		return auth.Change{Action: "updateFilterCategory", TargetType: "filter_category", TargetID: key,
-			Before: map[string]any{"enabled": row.Enabled, "sources": before},
-			After:  map[string]any{"enabled": body.Enabled, "sources": after, "acknowledged_licenses": acknowledged}}, nil
+			Before: map[string]any{"mode": row.Mode, "sources": before},
+			After:  map[string]any{"mode": newMode, "sources": after, "acknowledged_licenses": acknowledged}}, nil
 	})
 	if err != nil {
 		return nil, err
@@ -188,9 +227,10 @@ func (h *handlers) UpdateFilterCategory(ctx context.Context, req UpdateFilterCat
 }
 
 // checkGroupCategories validates a policy group's category keys. Categories the group newly selects
-// (not in before) whose enabled sources are in effect (their category is enabled) and are not free
-// for commercial use need acknowledged; a disabled category is off for the group too, so selecting it
-// needs none until the category is enabled. The acknowledgement is recorded on those lists and their source keys are returned for the audit entry.
+// (not in before) whose enabled sources come into effect through this group (the category is in mode
+// groups and no group selects it yet) and are not free for commercial use need acknowledged. A category
+// that is off, or is already in effect (mode everyone or another group selects it), needs none now; one
+// that is off is acknowledged when it is switched on. The acknowledgement is recorded on those lists and their source keys are returned for the audit entry.
 func (h *handlers) checkGroupCategories(ctx context.Context, tx pgx.Tx, before []string, g store.PolicyGroup, acknowledged bool) ([]string, error) {
 	var added []catalog.Category
 	for _, k := range g.CategoryKeys {
@@ -212,7 +252,12 @@ func (h *handlers) checkGroupCategories(ctx context.Context, tx pgx.Tx, before [
 	var needAck []catalog.Source
 	var lists []store.CatalogList
 	for _, cat := range added {
-		if !st.categories[cat.Key].Enabled {
+		if st.categories[cat.Key].Mode != store.CategoryGroups {
+			continue
+		}
+		if used, err := categoryInGroups(ctx, tx, cat.Key); err != nil {
+			return nil, err
+		} else if used {
 			continue
 		}
 		for _, src := range cat.Sources {

@@ -198,7 +198,7 @@ func (e *env) promptData() any {
 				name = cc.Name
 			}
 		}
-		cats = append(cats, category{Key: key, Name: name, EnabledGlobally: c.Enabled})
+		cats = append(cats, category{Key: key, Name: name, EnabledGlobally: c.Mode == store.CategoryEveryone})
 	}
 	slices.SortFunc(cats, func(a, b category) int { return strings.Compare(a.Key, b.Key) })
 	return map[string]any{"policy_groups": groups, "filter_categories": cats, "statistics": e.stats}
@@ -344,11 +344,11 @@ func (e *env) enableCategory(group *store.PolicyGroup, key string) (proposal.Act
 	if !ok {
 		return proposal.Action{}, fmt.Errorf("unknown category_key %q", key)
 	}
-	if c.Enabled {
+	if c.Mode == store.CategoryEveryone {
 		return proposal.Action{}, fmt.Errorf("category %s is already enabled globally", key)
 	}
 	if group == nil {
-		return action("updateFilterCategory", map[string]string{"key": key}, map[string]any{"enabled": true, "revision": c.Revision})
+		return action("updateFilterCategory", map[string]string{"key": key}, map[string]any{"mode": store.CategoryEveryone, "revision": c.Revision})
 	}
 	if slices.Contains(group.CategoryKeys, key) {
 		return proposal.Action{}, fmt.Errorf("policy group %s already blocks category %s", group.Name, key)

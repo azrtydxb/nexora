@@ -238,8 +238,10 @@ host concerns and are not part of the snapshot.
   (catalog order, then custom lists by name).
 - An entry blocks the domain and all subdomains. Allowlist beats blocklist. A
   client in a policy group gets only the group's block lists, but the global
-  allowlist and the group's inline allowlist both apply to it. A disabled
-  category is off for every client, groups that select it included.
+  allowlist and the group's inline allowlist both apply to it. A category
+  has a mode: `off` (in effect for nobody, groups that select it included),
+  `groups` (only for the groups that select it) or `everyone` (ungrouped
+  clients, and the groups that select it).
 - One `filter::index::FilterIndex` per runtime holds every block and allow list
   of the snapshot (global, groups, categories, inline group allowlists as
   `group-allow:<sha256>` lists), names deduplicated, each with a list-set id (a
@@ -573,11 +575,13 @@ One budget, `RecursionConfig.cache_max_bytes` (0 = 64 MiB, else 4 MiB..16 GiB), 
 - The filter category catalog is `mgmt/internal/catalog/catalog.yaml`, embedded
   and read-only. At start every instance syncs it under
   `pg_advisory_xact_lock(hashtext('nexora:catalog'))` into `filter_categories`
-  (enabled flag, default false) and one `filter_lists` row per source
+  (`mode`: `off`, `groups` or `everyone`, default `off`) and one `filter_lists` row per source
   (`managed_by_catalog`, `category_key`, `source_key`, `archive_member`,
   `catalog_position`, `license_acknowledged_at`). Sources with
   `commercial_use: false` need `acknowledge_license: true` in the request that
-  enables them. `NEXORA_CATALOG_MIRROR` (base URL) fetches every catalog source
+  brings them into effect (a category set to `everyone`, or to `groups` while a
+  group selects it; or the policy group request that first selects a `groups`
+  category). `NEXORA_CATALOG_MIRROR` (base URL) fetches every catalog source
   from `<mirror>/<source key>`. UT1 sources name a member of a `.tar.gz`
   archive; only that member is parsed.
 - M4 online DNSSEC signing (`internal/dnssec`): primary zones with signing

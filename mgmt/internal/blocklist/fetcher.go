@@ -86,11 +86,12 @@ func (f *Fetcher) RefreshNow(ctx context.Context, p auth.Principal, id string) e
 }
 
 func (f *Fetcher) refreshDue(ctx context.Context) {
-	// A catalog source is due only while its category is enabled globally or selected by a policy group,
-	// so disabled categories download nothing.
+	// A catalog source is due only while its category is in effect: mode everyone, or mode groups and
+	// selected by a policy group. Categories that are off download nothing.
 	rows, err := f.st.Pool.Query(ctx, `select id::text from filter_lists
-		where ((enabled and (not managed_by_catalog or category_key in (select key from filter_categories where enabled)
-				or category_key in (select unnest(category_keys) from policy_groups)))
+		where ((enabled and (not managed_by_catalog or category_key in (select key from filter_categories where mode = 'everyone')
+				or category_key in (select c.key from filter_categories c where c.mode = 'groups'
+					and c.key in (select unnest(category_keys) from policy_groups))))
 			or id in (select filter_list_id from policy_group_filter_lists))
 		and (last_attempt_at is null or last_attempt_at < now() - refresh_interval_seconds * interval '1 second')
 		order by last_attempt_at nulls first`)
