@@ -10,9 +10,11 @@ UPDATE filter_categories c SET mode = CASE
     WHEN c.enabled THEN 'everyone'
     WHEN EXISTS (SELECT 1 FROM policy_groups g WHERE c.key = ANY (g.category_keys)) THEN 'groups'
     ELSE 'off' END;
-ALTER TABLE filter_categories DROP COLUMN enabled;
+-- enabled stays for one release so management pods still on the old version keep working during a
+-- rolling upgrade; the new code neither reads nor writes it.
+-- debt: drop filter_categories.enabled in the next release's migration, once no deployment can run an
+-- older management plane against this schema.
 
 -- +goose Down
-ALTER TABLE filter_categories ADD COLUMN enabled boolean NOT NULL DEFAULT false;
 UPDATE filter_categories SET enabled = (mode = 'everyone');
 ALTER TABLE filter_categories DROP COLUMN mode;
