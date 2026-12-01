@@ -517,3 +517,5 @@ Tooling:
 VIP move:
 - Accept a short per-IP blip, one IP at a time (recommended)
 - Hold the change for a maintenance window you pick
+
+**Decision (2026-12-01, owner):** two engines become the kw default, with the paired four-engine mode kept behind a flag; move the VIPs now, one IP at a time.
