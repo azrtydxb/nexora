@@ -109,13 +109,8 @@ func rolloutTwoEngineWith(ctx context.Context, config RuntimeConfig, client *htt
 			}
 			stageCtx, cancel := context.WithTimeout(ctx, 16*time.Minute)
 			defer cancel()
-			args := []string{"upgrade", "nexora", sess.chart, "--kube-context", config.Context, "-n", "nexora"}
-			args = append(args, sess.valueFiles()...)
-			args = append(args, "--set-string", "image.tag="+config.Tag,
-				"--api-versions", "monitoring.coreos.com/v1", "--api-versions", "postgresql.cnpg.io/v1",
-				"--wait", "--timeout", "15m")
 			config.Report("applying guarded two-engine Helm upgrade")
-			if _, err := execute(stageCtx, commandSpec{Program: "helm", Args: args}); err != nil {
+			if _, err := execute(stageCtx, commandSpec{Program: "helm", Args: sess.twoEngineUpgradeArgs()}); err != nil {
 				// Helm diagnostics can include Secret manifests. Never forward them.
 				return fmt.Errorf("Helm upgrade failed; rolling back")
 			}
@@ -445,4 +440,13 @@ func (c *probeCounts) String() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return fmt.Sprintf("DNS probe counts: %d rounds (%d failed), %d transport queries (%d failed)", c.rounds, c.failedRounds, c.queries, c.failedQry)
+}
+
+// twoEngineUpgradeArgs is the live two-engine helm upgrade. --api-versions is a
+// helm template flag only: the upgrade reads capabilities from the cluster, and
+// helm upgrade rejects the flag outright.
+func (s *session) twoEngineUpgradeArgs() []string {
+	args := []string{"upgrade", "nexora", s.chart, "--kube-context", s.config.Context, "-n", "nexora"}
+	args = append(args, s.valueFiles()...)
+	return append(args, "--set-string", "image.tag="+s.config.Tag, "--wait", "--timeout", "15m")
 }
