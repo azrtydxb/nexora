@@ -73,7 +73,20 @@ type Zone struct {
 	ZonemdError        string
 	CatalogZoneID      *uuid.UUID // producer membership or consumer ownership
 	CatalogMemberLabel string     // consumer-created zones only
+	// Split-horizon views. A default zone has ViewOf == nil and an empty ViewName; a named view
+	// points at its default and carries the client prefixes that select it.
+	ViewOf         *uuid.UUID
+	ViewName       string
+	MatchCIDRs     []netip.Prefix
+	State          string // ZoneStateStaged | ZoneStateActive
+	ConfigRevision int64  // bumped by matcher/state changes, not by record edits
 }
+
+// Zone view states. A staged view is not served until it is activated.
+const (
+	ZoneStateStaged = "staged"
+	ZoneStateActive = "active"
+)
 
 // Record is one stored resource record; Data is the RDATA in presentation form.
 type Record struct {
