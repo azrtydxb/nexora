@@ -37,6 +37,9 @@ type EngineView struct {
 	RejectedVersion                                                                                   *uint64
 	Labels                                                                                            map[string]string
 	Revision                                                                                          int64
+	// Capabilities are the features the engine advertised in its last Hello (empty for engines
+	// that predate capabilities); split DNS needs "split_dns.v1".
+	Capabilities []string
 }
 
 // EngineFilter narrows ListEngines; nil fields do not filter.
@@ -52,7 +55,8 @@ func ListEngines(ctx context.Context, q store.PolicyQuerier, f EngineFilter) ([]
 		       (e.connected_instance is not null and coalesce(i.heartbeat_at > now() - interval '15 seconds', false)),
 		       e.applied_version, e.rejected_version, e.rejected_reason, e.persist_error, e.version_ahead,
 		       e.engine_group_id, g.name, e.labels, e.revision, e.revoked_at, e.cert_rotate_requested_at,
-		       e.certificate_serial, c.not_after, coalesce(g.stable_version, 0)
+		       e.certificate_serial, c.not_after, coalesce(g.stable_version, 0),
+		       e.capabilities
 		from engines e
 		join engine_groups g on g.id = e.engine_group_id
 		left join instances i on i.id = e.connected_instance
@@ -73,7 +77,7 @@ func ListEngines(ctx context.Context, q store.PolicyQuerier, f EngineFilter) ([]
 		err := r.Scan(&out.v.ID, &out.v.NodeName, &out.v.EngineVersion, &out.v.EnrolledAt, &out.v.LastSeenAt, &out.v.Connected,
 			&applied, &rejected, &out.v.RejectedReason, &out.v.PersistError, &out.v.VersionAhead,
 			&out.v.EngineGroupID, &out.v.EngineGroupName, &out.v.Labels, &out.v.Revision, &out.v.RevokedAt, &out.v.CertRotateRequestedAt,
-			&out.v.CertificateSerial, &out.v.CertificateNotAfter, &stable)
+			&out.v.CertificateSerial, &out.v.CertificateNotAfter, &stable, &out.v.Capabilities)
 		out.v.AppliedVersion, out.stable = uint64(applied), uint64(stable)
 		if rejected != nil {
 			rv := uint64(*rejected)
