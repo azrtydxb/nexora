@@ -91,6 +91,7 @@ var (
 	ErrUpstreamAmbiguous    = &ConflictError{Code: "upstream_ambiguous", Message: "two views of a family use the same upstream, key and source address"}
 	ErrViewNotReady         = &ConflictError{Code: "view_not_ready", Message: "the view is not ready to be activated"}
 	ErrViewState            = &ConflictError{Code: "view_state", Message: "the view is in the wrong state for this operation"}
+	ErrDNSSECTrust          = &ConflictError{Code: "dnssec_trust", Message: "activating the view would break DNSSEC validation for some clients"}
 	ErrSplitDNSIncompatible = &ConflictError{Code: "split_dns_incompatible", Message: "an engine or management instance does not support split DNS"}
 )
 

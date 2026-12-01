@@ -75,6 +75,7 @@ func newZVEnv(t *testing.T) *zvEnv {
 	op, viewer, env := roleClientsWith(t, func(d *api.Deps) {
 		d.Secrets, d.TSIGKeys.Box = box, box
 		z.zones = d.Zones
+		d.Zones.ActivationTrust = func(context.Context, pgx.Tx, uuid.UUID) error { return nil }
 		d.Zones.SplitDNSGate = func(context.Context, pgx.Tx, *uuid.UUID) ([]zone.Blocker, error) {
 			z.gateRuns++
 			return z.blockers, nil

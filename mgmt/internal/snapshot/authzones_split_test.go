@@ -31,6 +31,7 @@ func newSplitFx(t *testing.T) *splitFx {
 	st := storetest.New(t)
 	s := &zone.Service{Store: st, Now: time.Now}
 	s.SplitDNSGate = func(context.Context, pgx.Tx, *uuid.UUID) ([]zone.Blocker, error) { return nil, nil }
+	s.ActivationTrust = func(context.Context, pgx.Tx, uuid.UUID) error { return nil }
 	if _, err := snapshot.EnsureInitial(context.Background(), st, s.Build); err != nil {
 		t.Fatal(err)
 	}

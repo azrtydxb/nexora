@@ -38,6 +38,7 @@ func newFx(t *testing.T) *fx {
 	t.Helper()
 	f := &fx{t: t, s: newService(t), gate: &fakeGate{}}
 	f.s.SplitDNSGate = f.gate.check
+	f.s.ActivationTrust = func(context.Context, pgx.Tx, uuid.UUID) error { return nil }
 	return f
 }
 
@@ -290,6 +291,27 @@ func TestStagedViewIsNotActiveAndActivationRequirements(t *testing.T) {
 		t.Fatalf("activation without a gate: %v", err)
 	}
 	f.s.SplitDNSGate = f.gate.check
+
+	// The DNSSEC trust check refuses: the view stays staged and the error is a 409 dnssec_trust.
+	trust := f.s.ActivationTrust
+	f.s.ActivationTrust = func(_ context.Context, _ pgx.Tx, id uuid.UUID) error {
+		if id != view.ID {
+			t.Fatalf("trust check saw %s, want the activated view %s", id, view.ID)
+		}
+		return &zone.ConflictError{Code: zone.ErrDNSSECTrust.Code, Message: "bogus cell"}
+	}
+	if _, err := f.activate(view.ID); !errors.Is(err, zone.ErrDNSSECTrust) || !errors.Is(err, zone.ErrConflict) {
+		t.Fatalf("activation refused by DNSSEC trust: %v", err)
+	}
+	if f.get(view.ID).State != zone.ZoneStateStaged {
+		t.Fatal("a trust refusal must leave the view staged")
+	}
+	// Without a trust check nothing is activated either.
+	f.s.ActivationTrust = nil
+	if _, err := f.activate(view.ID); !errors.Is(err, zone.ErrDNSSECTrust) {
+		t.Fatalf("activation without a trust check: %v", err)
+	}
+	f.s.ActivationTrust = trust
 
 	versions, _ := published(t, f.s)
 	cfgBefore := f.get(view.ID).ConfigRevision

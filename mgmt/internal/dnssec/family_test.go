@@ -35,6 +35,7 @@ func newEnv(t *testing.T) *env {
 	box := kekBox(t)
 	zs := &zone.Service{Store: storetest.New(t), Signer: &dnssec.Store{Box: box}, Now: time.Now}
 	zs.SplitDNSGate = func(context.Context, pgx.Tx, *uuid.UUID) ([]zone.Blocker, error) { return nil, nil }
+	zs.ActivationTrust = dnssec.CheckActivationTrust
 	return &env{t: t, box: box, zs: zs, svc: &dnssec.Service{Store: zs.Store, Box: box, Zones: zs}}
 }
 
