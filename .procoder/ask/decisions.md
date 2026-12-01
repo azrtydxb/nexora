@@ -503,3 +503,5 @@ PRs #101 (kwrollout flake), #102 (M6 polish), #103 (#100 race NXDOMAIN), #104 (#
 - Squash-merge all five, then kw-deploy.sh with the DNS probe and kw-acceptance.sh, rolling back on any lost query (recommended)
 - Merge only; deploy later
 - Hold everything for review
+
+**Decision (2026-12-01, owner):** squash-merge all five, deploy to kw with the DNS probe, run acceptance, roll back on any lost query.
