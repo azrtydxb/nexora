@@ -506,6 +506,12 @@ func (s *Service) ActivateView(ctx context.Context, actor auth.Actor, viewID uui
 		if err := s.checkGate(ctx, tx, z.EngineGroupID); err != nil {
 			return fail(err)
 		}
+		if s.ActivationTrust == nil {
+			return fail(withMessage(ErrDNSSECTrust, "the DNSSEC trust check is not configured"))
+		}
+		if err := s.ActivationTrust(ctx, tx, z.ID); err != nil {
+			return fail(err)
+		}
 		return "activateZoneView", z, nil, RebuildOptions{}, nil
 	}, actor)
 	return out, mapViewError(err)

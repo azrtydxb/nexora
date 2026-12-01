@@ -384,6 +384,7 @@ func serve(ctx context.Context, stdout io.Writer) error {
 	catalogZones := &catzone.Service{Store: st, Zones: zones, Build: build}
 	zones.CatalogChanged = catalogZones.Regenerate
 	zones.SplitDNSGate = splitDNSGate
+	zones.ActivationTrust = activationTrust
 	zoneDNSSEC := &dnssec.Service{Store: st, Box: box, Zones: zones}
 	go func() { _ = (&dnssec.Maintainer{Store: st, Service: zoneDNSSEC, Tick: 5 * time.Second}).Run(ctx) }()
 	tsigKeys := &tsigkey.Service{Store: st, Build: build, Box: box}
@@ -541,4 +542,16 @@ func splitDNSGate(ctx context.Context, tx pgx.Tx, engineGroupID *uuid.UUID) ([]z
 		out = append(out, zone.Blocker{Kind: b.Kind, ID: b.ID, Name: b.Name, Missing: b.Missing})
 	}
 	return out, nil
+}
+
+// activationTrust adapts dnssec.CheckActivationTrust to the zone service: a trust refusal
+// becomes zone.ErrDNSSECTrust (API 409 dnssec_trust) carrying the offending cells; any other
+// failure stays an internal error.
+func activationTrust(ctx context.Context, tx pgx.Tx, viewID uuid.UUID) error {
+	err := dnssec.CheckActivationTrust(ctx, tx, viewID)
+	var trust *dnssec.TrustError
+	if errors.As(err, &trust) || errors.Is(err, dnssec.ErrTrustCells) || errors.Is(err, dnssec.ErrMixedUnacknowledged) {
+		return &zone.ConflictError{Code: zone.ErrDNSSECTrust.Code, Message: err.Error()}
+	}
+	return err
 }

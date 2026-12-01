@@ -36,6 +36,10 @@ type Service struct {
 	// main): activating a view and moving a split family to another engine group call it. Nil
 	// refuses, because an unknown fleet is not compatible.
 	SplitDNSGate CapabilityGate
+	// ActivationTrust is the DNSSEC trust check for activating a view (dnssec.CheckActivationTrust,
+	// wired in main): it refuses bogus or missing-DS cells and unacknowledged signed/unsigned mixes
+	// with ErrDNSSECTrust. Nil refuses, like SplitDNSGate: an unchecked family is not safe.
+	ActivationTrust func(ctx context.Context, tx pgx.Tx, viewID uuid.UUID) error
 }
 
 // ErrCatalogManaged refuses changes the catalog service owns: updating or deleting a zone a consumer
