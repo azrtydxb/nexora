@@ -511,10 +511,12 @@ PRs #101 (kwrollout flake), #102 (M6 polish), #103 (#100 race NXDOMAIN), #104 (#
 The owner asked to run two engines instead of four on kw. The two-engine topology is already the base `deploy/kw/values-kw.yaml` (a on master-12 behind .136, b on master-13 behind .139); c and d come from the `values-pairs.yaml` overlay. Both VIPs are announced from master-11 today (where c and d run), so the Cilium announcer policies (internal-lab) must drop master-11 first, one VIP at a time; each move leaves that IP unannounced for up to the lease time (about 15 s), and clients fall back to the other IP. `kw-deploy.sh`/`kw-rollout` and `kw-acceptance.sh` require exactly four engines.
 
 Tooling:
+
 - Make two engines the kw default: kw-deploy.sh does a guarded helm upgrade (surge rollout, DNS probe, rollback on failure); keep the paired four-engine mode behind a flag (recommended)
 - Make two engines the kw default and remove the paired four-engine tooling and values-pairs.yaml
 
 VIP move:
+
 - Accept a short per-IP blip, one IP at a time (recommended)
 - Hold the change for a maintenance window you pick
 
@@ -536,3 +538,11 @@ Helm removes the c/d DaemonSets, but their state directories on master-11 (`/var
 
 - After acceptance passes, delete both state directories and revoke and delete the c/d engine records (recommended)
 - Keep them, so going back to four engines reuses the same identities
+
+**Answer (2026-12-01, owner, #5):** novanas has been replaced by quadronix, and Docker is no longer used anywhere; everything runs on Kubernetes. The compose re-run is moot.
+
+**Decision (2026-12-01, owner, c/d):** after acceptance passes, delete both state directories and revoke and delete the c/d engine records.
+
+**Decision (2026-12-01, owner, dnstap, procoder Q14):** excluded from this release; Prometheus and OTLP only.
+
+**Decision (2026-12-01, owner, split DNS, procoder Q26):** build it now: review the proposed limits with the owner, benchmark the matcher, then implement per the plan.
