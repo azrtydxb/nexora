@@ -1,4 +1,4 @@
-// Package deploytest checks the deployment artifacts (workflow, compose, Helm chart, docs) statically.
+// Package deploytest checks the deployment artifacts (workflow, Helm chart, docs) statically.
 package deploytest
 
 import (
