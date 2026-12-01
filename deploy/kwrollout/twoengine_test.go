@@ -288,3 +288,21 @@ func TestFleetConformance(t *testing.T) {
 		t.Fatal("failover-selected two-member fleet conforms to two-engine")
 	}
 }
+
+// The real helm binary must accept every flag of the live two-engine upgrade. The first
+// kw transition failed because helm upgrade rejects --api-versions (a template-only flag),
+// which a fake executor never notices. --help makes helm parse the flags without running.
+func TestTwoEngineUpgradeFlagsAcceptedByHelm(t *testing.T) {
+	if _, err := exec.LookPath("helm"); err != nil {
+		t.Skip("helm not installed")
+	}
+	s := &session{chart: "../helm/nexora", config: RuntimeConfig{Context: "kw", Root: "../..", Tag: "sha-1234567", Topology: TopologyTwoEngine}}
+	args := s.twoEngineUpgradeArgs()
+	if args[0] != "upgrade" || slices.Contains(args, "--api-versions") {
+		t.Fatalf("upgrade args = %v", args)
+	}
+	out, err := exec.Command("helm", append(args, "--help")...).CombinedOutput() // #nosec G204 -- fixed helm binary; test-controlled arguments
+	if err != nil {
+		t.Fatalf("helm rejects the two-engine upgrade flags: %v\n%s", err, out)
+	}
+}
