@@ -519,3 +519,5 @@ VIP move:
 - Hold the change for a maintenance window you pick
 
 **Decision (2026-12-01, owner):** two engines become the kw default, with the paired four-engine mode kept behind a flag; move the VIPs now, one IP at a time.
+
+**Done (2026-12-01):** both VIP announcer policies now name only the engine's node (internal-lab PR #24); applied live one VIP at a time with a 5 q/s probe per IP: 0 lost queries.
