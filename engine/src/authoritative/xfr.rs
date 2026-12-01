@@ -50,7 +50,7 @@ fn serial_less(a: u32, b: u32) -> bool {
 fn find_zone(set: &AuthSet, q: &Question<'_>) -> Result<Arc<Zone>, u8> {
     let mut buf = [0u8; 255];
     let lower = lowercase_into(q.qname, &mut buf);
-    match set.get(lower) {
+    match set.family(lower).map(|f| &f.default) {
         Some(z) if q.qclass == CLASS_IN => {
             if z.expired {
                 Err(RCODE_SERVFAIL)

@@ -41,7 +41,7 @@ pub fn handle_notify(
     let signing = signed.as_ref().map(|(k, m)| (&**k, &m[..]));
     let mut buf = [0u8; 255];
     let lower = lowercase_into(q.qname, &mut buf);
-    let Some(zone) = set.get(lower) else {
+    let Some(zone) = set.family(lower).map(|f| &f.default) else {
         return reply(raw, &q, FLAG_QR, wire::RCODE_NOTAUTH, signing, now);
     };
     // A primary with a configured key accepts only NOTIFYs signed with that key; one without a key

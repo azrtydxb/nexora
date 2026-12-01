@@ -107,7 +107,7 @@ async fn update_source_cidrs_refuse_outside_senders() {
     let ring = Arc::new(ring);
     let with_update_allow = |cidr: &str| {
         let set = set_allowing("xfr-key.");
-        let mut zone = (**set.get(b"\x07example\x04test\x00").unwrap()).clone();
+        let mut zone = (*set.family(b"\x07example\x04test\x00").unwrap().default).clone();
         zone.update_allow = Some(crate::acl::Acl::parse(&[cidr.to_string()]).unwrap());
         Arc::new(AuthSet::from_zones(vec![Arc::new(zone)]).unwrap())
     };

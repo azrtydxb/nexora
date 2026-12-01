@@ -88,7 +88,7 @@ async fn respond(
     let answer = |rcode: u8| reply(&raw, &q, FLAG_QR, rcode, signing, now);
     let mut buf = [0u8; 255];
     let zname = lowercase_into(q.qname, &mut buf);
-    let Some(zone) = set.get(zname) else {
+    let Some(zone) = set.family(zname).map(|f| &f.default) else {
         return (answer(wire::RCODE_NOTAUTH), UPDATE_REFUSED);
     };
     if zone

@@ -167,10 +167,12 @@ pub fn after_apply(shared: &Shared, rt: &Runtime) {
         return;
     }
     let counters = &shared.metrics.auth.notify_sent;
-    for (origin, _) in &rt.auth_changed {
-        let Some(zone) = rt.auth.get(origin) else {
+    for (id, _) in &rt.auth_changed {
+        let Some(zone) = rt.auth.by_id(id) else {
             continue;
         };
+        let origin: Box<[u8]> = zone.origin().into();
+        let origin = &origin;
         let Some(soa) = zone.apex().get(T_SOA) else {
             continue;
         };
