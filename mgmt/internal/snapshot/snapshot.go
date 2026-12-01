@@ -31,6 +31,11 @@ const NotifyChannel = "nexora_config"
 type BuildConfig struct {
 	QueryLogToManagement bool
 	DefaultOTLPEndpoint  string
+	// AuthMemoryBudget is the most bytes of authoritative data (zone images, listed journals and
+	// view matchers) one engine group may publish when it serves a split family; 0 = unlimited.
+	// BuildForGroup returns ErrAuthMemoryBudget above it, so the publication is refused and the
+	// previous snapshot stays.
+	AuthMemoryBudget int64
 }
 
 // Querier is satisfied by *pgxpool.Pool, *pgx.Conn and pgx.Tx.
@@ -362,7 +367,7 @@ func BuildForGroup(ctx context.Context, tx pgx.Tx, version uint64, cfg BuildConf
 		return nil, fmt.Errorf("resolution: %w", err)
 	}
 	ApplyResolution(snap, rows, time.Now())
-	if err := AddAuthZones(ctx, tx, snap, groupID); err != nil {
+	if err := AddAuthZonesBudget(ctx, tx, snap, groupID, cfg.AuthMemoryBudget); err != nil {
 		return nil, err
 	}
 	return snap, nil

@@ -137,3 +137,16 @@ func TestLoadQueryLogBackends(t *testing.T) {
 		t.Fatalf("opensearch unchanged: %v", err)
 	}
 }
+
+func TestLoadAuthMemoryBudget(t *testing.T) {
+	for _, c := range []struct {
+		val  string
+		want int64
+		bad  bool
+	}{{"", 2 << 30, false}, {"1048576", 1048576, false}, {"0", 0, false}, {"-1", 0, true}, {"2GiB", 0, true}} {
+		got, err := config.Load(env(map[string]string{"NEXORA_DATABASE_URL": "postgres://x/y", "NEXORA_CA_CERT_FILE": "/ca.crt", "NEXORA_CA_KEY_FILE": "/ca.key", "NEXORA_AUTH_MEMORY_BUDGET_BYTES": c.val}))
+		if (err != nil) != c.bad || (!c.bad && got.AuthMemoryBudget != c.want) {
+			t.Fatalf("%q: budget %d err %v", c.val, got.AuthMemoryBudget, err)
+		}
+	}
+}

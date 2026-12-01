@@ -338,7 +338,7 @@ func serve(ctx context.Context, stdout io.Writer) error {
 	}
 	instanceID := control.NewInstanceID()
 	go control.RunInstanceHeartbeat(ctx, st, instanceID)
-	build := snapshot.BuildConfig{QueryLogToManagement: queryLogToManagement(cfg), DefaultOTLPEndpoint: cfg.OTLPEndpoint}
+	build := snapshot.BuildConfig{QueryLogToManagement: queryLogToManagement(cfg), DefaultOTLPEndpoint: cfg.OTLPEndpoint, AuthMemoryBudget: cfg.AuthMemoryBudget}
 	if _, err := snapshot.EnsureInitial(ctx, st, build); err != nil {
 		return err
 	}
