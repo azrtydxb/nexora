@@ -400,8 +400,9 @@ func buildPolicy(ctx context.Context, tx pgx.Tx, snap *controlv1.ConfigSnapshot,
 		return fmt.Errorf("global safe search: %w", err)
 	}
 	rows, err := tx.Query(ctx, `select f.id, f.name, b.sha256, b.size, coalesce(f.category_key, ''),
-			coalesce(f.catalog_position, 0), f.enabled, f.managed_by_catalog
-		from filter_lists f join blobs b on b.sha256 = f.current_blob_sha256 where f.kind = 'block'
+			coalesce(f.catalog_position, 0), f.enabled, f.managed_by_catalog, coalesce(c.enabled, false)
+		from filter_lists f join blobs b on b.sha256 = f.current_blob_sha256
+		left join filter_categories c on c.key = f.category_key where f.kind = 'block'
 		order by f.managed_by_catalog desc, f.catalog_position, f.name`)
 	if err != nil {
 		return fmt.Errorf("policy blocklists: %w", err)
@@ -413,7 +414,7 @@ func buildPolicy(ctx context.Context, tx pgx.Tx, snap *controlv1.ConfigSnapshot,
 		var size int64
 		var pos int32
 		l := PolicyList{Ref: &controlv1.BlobRef{}}
-		if err := rows.Scan(&l.ID, &l.Ref.Name, &l.Ref.Sha256, &size, &l.CategoryKey, &pos, &l.Enabled, &l.Managed); err != nil {
+		if err := rows.Scan(&l.ID, &l.Ref.Name, &l.Ref.Sha256, &size, &l.CategoryKey, &pos, &l.Enabled, &l.Managed, &l.CategoryEnabled); err != nil {
 			return fmt.Errorf("policy blocklists: %w", err)
 		}
 		l.Ref.Size, l.Position = uint64(size), uint32(pos)

@@ -377,9 +377,18 @@ impl PolicyTable {
                 Some((f, p)) => (f.clone(), *p),
                 None => {
                     let selected = &lists.groups[index_in_snapshot];
+                    // The global allowlist applies to every client: a group replaces the global block
+                    // lists, never the allowlist, so an allowlisted name is answered whatever lists
+                    // (category lists included) the group blocks it with.
+                    let allow: Vec<String> = lists
+                        .global_allow
+                        .iter()
+                        .chain(selected.allow.iter())
+                        .cloned()
+                        .collect();
                     let view = Arc::new(index.view(
                         &lists.indexes(index, &selected.block),
-                        &lists.indexes(index, selected.allow.as_slice()),
+                        &lists.indexes(index, &allow),
                     ));
                     views_memory_bytes += view.memory_bytes();
                     partition_keys.push(key.clone());
@@ -675,6 +684,62 @@ mod policy_tests {
             global_rewrite_set_ids: vec!["custom:global".into()],
             ..Default::default()
         }
+    }
+
+    /// The global allowlist beats the block lists a policy group selects (#68): a client in a group
+    /// gets the group's block lists but still honours the global allowlist and the inline one.
+    #[test]
+    fn global_allowlist_applies_inside_groups() {
+        let (ads, ads_z) = ads_blob();
+        let allow_z = zstd::encode_all(&b"ads.example.test\n"[..], 3).unwrap();
+        let allow = BlobRef {
+            sha256: "b".repeat(64),
+            size: allow_z.len() as u64,
+            name: "allowlist".into(),
+        };
+        let blobs = MapBlobs(HashMap::from([
+            (ads.sha256.clone(), ads_z),
+            (allow.sha256.clone(), allow_z),
+        ]));
+        let s = ConfigSnapshot {
+            filter: Some(crate::proto::FilterConfig {
+                allowlists: vec![allow],
+                ..Default::default()
+            }),
+            policy_groups: vec![group("g", &["10.0.0.0/8"], &[ads], &["tracker.test"], &[])],
+            ..Default::default()
+        };
+        let lists = SnapshotLists::collect(&s).unwrap();
+        let index = Arc::new(
+            lists
+                .build_index(
+                    &blobs,
+                    64 << 20,
+                    1,
+                    &crate::filter::memory::BuildMemory::unlimited(),
+                )
+                .map_err(|e| e.to_string())
+                .unwrap(),
+        );
+        let global = Arc::new(index.view(
+            &lists.indexes(&index, &lists.global_block),
+            &lists.indexes(&index, &lists.global_allow),
+        ));
+        let block = BlockReply {
+            mode: BlockMode::NullIp,
+            ttl: 60,
+        };
+        let t = PolicyTable::build(&s, &lists, &index, global, block).unwrap();
+        let (p, g) = t.select("10.2.3.4".parse::<IpAddr>().unwrap());
+        assert_eq!(g, Some(0));
+        assert!(
+            matches!(p.check(&wire("ads.example.test")), Verdict::Allowed(_)),
+            "global allowlist beats the group's block list"
+        );
+        assert!(
+            matches!(p.check(&wire("tracker.test")), Verdict::Allowed(_)),
+            "inline group allowlist beats the group's block list"
+        );
     }
 
     #[test]

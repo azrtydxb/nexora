@@ -136,6 +136,14 @@ func TestFilterCategoriesAPI(t *testing.T) {
 	}
 
 	// Policy groups: category keys, the license guard and no catalog lists by id.
+	// A disabled category is off for groups too, so selecting it needs no acknowledgement yet (#69).
+	if code := op.do(http.MethodPost, "/policy-groups", map[string]any{"name": "dormant", "cidrs": []string{"10.49.0.0/16"}, "category_keys": []string{"adult"}}, &e422); code != http.StatusCreated {
+		t.Fatalf("group selecting a disabled category -> %d %+v", code, e422)
+	}
+	adult := findCategory(t, op, "adult")
+	if code := op.do(http.MethodPut, "/filter-categories/adult", map[string]any{"enabled": true, "revision": adult.Revision, "acknowledge_license": true}, nil); code != http.StatusOK {
+		t.Fatalf("enable adult -> %d", code)
+	}
 	group := map[string]any{"name": "kids", "cidrs": []string{"10.50.0.0/16"}, "category_keys": []string{"adult"}}
 	if code := op.do(http.MethodPost, "/policy-groups", group, &e422); code != http.StatusUnprocessableEntity || e422.Code != "license_acknowledgement_required" {
 		t.Fatalf("group with OISD-backed adult without acknowledgement -> %d %+v", code, e422)

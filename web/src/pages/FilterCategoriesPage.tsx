@@ -132,7 +132,7 @@ export function FilterCategoriesPage() {
       { key, body },
       {
         onError: (err) => {
-          // The server has the final word (a policy group may select the category): its refusal
+          // The server has the final word (the catalog may have changed since the page loaded): its refusal
           // opens the same notice instead of an error.
           const notices = licenseNoticesFromError(err, categories.data);
           if (notices && !body.acknowledge_license) {

@@ -39,7 +39,8 @@ export function useUpdateFilterCategory() {
 
 /**
  * The sources that `body` would newly turn on and whose license is not free for commercial use.
- * The server also counts categories selected by a policy group; licenseNoticesFromError covers that.
+ * A source is in effect only while its category is enabled (policy groups included), so this matches
+ * the server's rule; licenseNoticesFromError still covers a refusal the server raises.
  */
 export function needsAcknowledgement(
   category: Category,

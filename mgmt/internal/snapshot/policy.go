@@ -34,11 +34,15 @@ type PolicyList struct {
 	CategoryKey      string
 	Position         uint32
 	Enabled, Managed bool
+	// CategoryEnabled is the enabled flag of the list's catalog category. A catalog list (Managed)
+	// whose category is off is in effect nowhere, whichever groups select the category.
+	CategoryEnabled bool
 }
 
 // BuildPolicySection turns stored groups, rewrites and global safe search into snapshot messages.
 // lists holds every fetched blocklist, enabled or not, in attribution order (catalog lists first).
-// A group blocks the enabled catalog lists of its categories, then its own lists in the group's
+// A group blocks the enabled catalog lists of its categories (only while the category itself is
+// enabled; the group keeps its selection and it takes effect again on re-enable), then its own lists in the group's
 // order; a list without a blob is skipped. Safe-search sets are emitted once however many scopes
 // use them.
 func BuildPolicySection(groups []store.PolicyGroup, lists []PolicyList, rewrites []store.Rewrite, global store.SafeSearch) PolicySection {
@@ -105,12 +109,15 @@ func BuildPolicySection(groups []store.PolicyGroup, lists []PolicyList, rewrites
 			pg.BlocklistRefs = append(pg.BlocklistRefs, &controlv1.FilterListRef{ListId: l.ID.String(), Category: l.CategoryKey, Position: l.Position, Blob: l.Ref})
 		}
 		for i := range lists {
-			if l := &lists[i]; l.Managed && l.Enabled && slices.Contains(g.CategoryKeys, l.CategoryKey) {
+			if l := &lists[i]; l.Managed && l.Enabled && l.CategoryEnabled && slices.Contains(g.CategoryKeys, l.CategoryKey) {
 				add(l)
 			}
 		}
 		for _, id := range g.FilterListIDs {
 			if i := slices.IndexFunc(lists, func(l PolicyList) bool { return l.ID == id }); i >= 0 {
+				if l := &lists[i]; l.Managed && !l.CategoryEnabled {
+					continue
+				}
 				add(&lists[i])
 			}
 		}

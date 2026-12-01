@@ -237,7 +237,9 @@ host concerns and are not part of the snapshot.
   `list_id`, `category` (catalog key, empty for custom lists) and `position`
   (catalog order, then custom lists by name).
 - An entry blocks the domain and all subdomains. Allowlist beats blocklist. A
-  client in a policy group gets only the group's lists.
+  client in a policy group gets only the group's block lists, but the global
+  allowlist and the group's inline allowlist both apply to it. A disabled
+  category is off for every client, groups that select it included.
 - One `filter::index::FilterIndex` per runtime holds every block and allow list
   of the snapshot (global, groups, categories, inline group allowlists as
   `group-allow:<sha256>` lists), names deduplicated, each with a list-set id (a

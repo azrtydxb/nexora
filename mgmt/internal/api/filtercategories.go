@@ -102,13 +102,6 @@ func licenseRequired(sources []catalog.Source) error {
 		details: details}
 }
 
-// categoryInGroups reports whether any policy group selects category key.
-func categoryInGroups(ctx context.Context, tx pgx.Tx, key string) (bool, error) {
-	var used bool
-	err := tx.QueryRow(ctx, "select exists(select 1 from policy_groups where $1 = any(category_keys))", key).Scan(&used)
-	return used, err
-}
-
 func (h *handlers) UpdateFilterCategory(ctx context.Context, req UpdateFilterCategoryRequestObject) (UpdateFilterCategoryResponseObject, error) {
 	key, body := req.Key, req.Body
 	cat, ok := h.d.Catalog.Category(key)
@@ -138,10 +131,6 @@ func (h *handlers) UpdateFilterCategory(ctx context.Context, req UpdateFilterCat
 		if err != nil {
 			return auth.Change{}, err
 		}
-		inGroups, err := categoryInGroups(ctx, tx, key)
-		if err != nil {
-			return auth.Change{}, err
-		}
 		before, after := map[string]bool{}, map[string]bool{}
 		var needAck []catalog.Source
 		for _, src := range cat.Sources {
@@ -154,10 +143,11 @@ func (h *handlers) UpdateFilterCategory(ctx context.Context, req UpdateFilterCat
 				enabled = v
 			}
 			before[src.Key], after[src.Key] = l.Enabled, enabled
-			// A source is in effect while it is enabled and its category is enabled globally or selected by a
-			// policy group; one that comes into effect and is not free for commercial use needs acknowledgement.
-			wasActive := l.Enabled && (row.Enabled || inGroups)
-			isActive := enabled && (body.Enabled || inGroups)
+			// A source is in effect while it is enabled and its category is enabled; a disabled category is
+			// off for every client, policy groups that select it included. One that comes into effect and is
+			// not free for commercial use needs acknowledgement.
+			wasActive := l.Enabled && row.Enabled
+			isActive := enabled && body.Enabled
 			if isActive && !wasActive && !src.CommercialUse {
 				needAck = append(needAck, src)
 			}
@@ -198,8 +188,9 @@ func (h *handlers) UpdateFilterCategory(ctx context.Context, req UpdateFilterCat
 }
 
 // checkGroupCategories validates a policy group's category keys. Categories the group newly selects
-// (not in before) whose enabled sources are not free for commercial use need acknowledged; the
-// acknowledgement is recorded on those lists and their source keys are returned for the audit entry.
+// (not in before) whose enabled sources are in effect (their category is enabled) and are not free
+// for commercial use need acknowledged; a disabled category is off for the group too, so selecting it
+// needs none until the category is enabled. The acknowledgement is recorded on those lists and their source keys are returned for the audit entry.
 func (h *handlers) checkGroupCategories(ctx context.Context, tx pgx.Tx, before []string, g store.PolicyGroup, acknowledged bool) ([]string, error) {
 	var added []catalog.Category
 	for _, k := range g.CategoryKeys {
@@ -221,6 +212,9 @@ func (h *handlers) checkGroupCategories(ctx context.Context, tx pgx.Tx, before [
 	var needAck []catalog.Source
 	var lists []store.CatalogList
 	for _, cat := range added {
+		if !st.categories[cat.Key].Enabled {
+			continue
+		}
 		for _, src := range cat.Sources {
 			l, err := st.list(cat.Key, src.Key)
 			if err != nil {
