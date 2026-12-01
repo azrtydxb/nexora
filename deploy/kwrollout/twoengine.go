@@ -57,9 +57,9 @@ func rolloutTwoEngineWith(ctx context.Context, config RuntimeConfig, client *htt
 		},
 		inspect: func(ctx context.Context) (bool, error) {
 			var err error
-			bound, err = Preflight(ctx, sess.reader, client, config.Origin, probe, config.Report)
+			bound, err = Preflight(ctx, sess.reader, TopologyTwoEngine, client, config.Origin, probe, config.Report)
 			if err == nil {
-				err = sess.reader.CheckNodes(ctx, bound)
+				err = sess.reader.CheckNodes(ctx, bound, TopologyTwoEngine)
 			}
 			return bound.LegacySelectors, err
 		},
@@ -98,7 +98,7 @@ func rolloutTwoEngineWith(ctx context.Context, config RuntimeConfig, client *htt
 	ops := twoEngineOps{
 		revision: func(ctx context.Context) (int, error) { return sess.revision(ctx) },
 		upgrade: func(ctx context.Context) error {
-			if err := sess.reader.CheckNodes(ctx, observed); err != nil {
+			if err := sess.reader.CheckNodes(ctx, observed, TopologyTwoEngine); err != nil {
 				return err
 			}
 			if err := sess.renderTwoEngine(ctx); err != nil {

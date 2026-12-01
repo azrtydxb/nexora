@@ -12,7 +12,13 @@ import (
 // CheckNodes conservatively accounts for every bound pod's requests (including
 // all init containers and overhead) and reserves missing partners plus one surge
 // per node. It is a point-in-time scheduler budget, not a capacity reservation.
-func (r *FleetReader) CheckNodes(ctx context.Context, fleet FleetSnapshot) error {
+// target is the topology the nodes and VIP announcers must serve; empty means the
+// fleet's own. A two-engine rollout from a paired fleet checks the two-engine target:
+// the paired-only members' nodes no longer announce the VIPs.
+func (r *FleetReader) CheckNodes(ctx context.Context, fleet FleetSnapshot, target Topology) error {
+	if target == "" {
+		target = fleet.Topology
+	}
 	var nodes struct {
 		Items []struct {
 			Metadata kubeMetadata
@@ -59,7 +65,7 @@ func (r *FleetReader) CheckNodes(ctx context.Context, fleet FleetSnapshot) error
 	if err := json.Unmarshal(data, &pods); err != nil {
 		return err
 	}
-	for _, name := range fleet.Topology.Nodes() {
+	for _, name := range target.Nodes() {
 		allocated := map[string]*big.Rat{"cpu": new(big.Rat), "memory": new(big.Rat), "pods": new(big.Rat)}
 		for _, pod := range pods.Items {
 			if pod.Spec.NodeName != name || pod.Status.Phase == "Succeeded" || pod.Status.Phase == "Failed" {
@@ -89,7 +95,7 @@ func (r *FleetReader) CheckNodes(ctx context.Context, fleet FleetSnapshot) error
 			}
 		}
 		missing := 1 // one same-node surge
-		for _, member := range fleet.Topology.Members() {
+		for _, member := range target.Members() {
 			if member.Node != name {
 				continue
 			}
@@ -146,7 +152,7 @@ func (r *FleetReader) CheckNodes(ctx context.Context, fleet FleetSnapshot) error
 	for _, node := range nodes.Items {
 		labels[node.Metadata.Name] = node.Metadata.Labels
 	}
-	if err := r.checkL2Announcers(ctx, labels, fleet.Topology); err != nil {
+	if err := r.checkL2Announcers(ctx, labels, target); err != nil {
 		return err
 	}
 	return ctx.Err()

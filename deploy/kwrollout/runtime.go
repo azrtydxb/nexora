@@ -204,9 +204,9 @@ func rolloutPairedWith(ctx context.Context, config RuntimeConfig, client *http.C
 		checkDNS:        func(ctx context.Context) error { return probe(ctx, VIPDNSProbes()) },
 		inspect: func(ctx context.Context) (bool, error) {
 			var err error
-			bound, err = Preflight(ctx, sess.reader, client, config.Origin, probe, config.Report)
+			bound, err = Preflight(ctx, sess.reader, "", client, config.Origin, probe, config.Report)
 			if err == nil {
-				err = sess.reader.CheckNodes(ctx, bound)
+				err = sess.reader.CheckNodes(ctx, bound, "")
 			}
 			return bound.LegacySelectors, err
 		},
@@ -240,7 +240,7 @@ func rolloutPairedWith(ctx context.Context, config RuntimeConfig, client *http.C
 			return sess.reader.enrollPairs(ctx, observed, anchors, sess.ownership)
 		},
 		apply: func(ctx context.Context, stage Stage) error {
-			if err := sess.reader.CheckNodes(ctx, observed); err != nil {
+			if err := sess.reader.CheckNodes(ctx, observed, ""); err != nil {
 				return err
 			}
 			if err := render(ctx, stage); err != nil {

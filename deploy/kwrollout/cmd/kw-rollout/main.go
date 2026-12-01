@@ -107,7 +107,7 @@ func execute(ctx context.Context, args []string, input io.Reader, output io.Writ
 		return kwrollout.Rollout(ctx, kwrollout.RuntimeConfig{Context: *kubeContext, Root: *root, Tag: *tag, Origin: *origin, ProbeHelper: *helper,
 			Topology: topology, Report: func(message string) { fmt.Fprintln(output, message) }}, client)
 	}
-	snapshot, err := kwrollout.Preflight(ctx, kwrollout.NewFleetReader(*kubeContext), client, *origin, func(ctx context.Context, probes []kwrollout.DNSProbe) error {
+	snapshot, err := kwrollout.Preflight(ctx, kwrollout.NewFleetReader(*kubeContext), topology, client, *origin, func(ctx context.Context, probes []kwrollout.DNSProbe) error {
 		return kwrollout.RemoteDNS(ctx, *kubeContext, *helper, probes)
 	}, func(message string) { fmt.Fprintln(output, message) })
 	if err == nil && topology != "" && !snapshot.ConformsTo(topology) {

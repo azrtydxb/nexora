@@ -12,7 +12,7 @@ import (
 // Preflight runs the assembled read-only health path. DNS must run from a host
 // with routes to the engine pod network, not through a Service in place of direct
 // probes. Reported progress contains no credentials.
-func Preflight(ctx context.Context, reader *FleetReader, client *http.Client, origin string, probe func(context.Context, []DNSProbe) error, report func(string)) (FleetSnapshot, error) {
+func Preflight(ctx context.Context, reader *FleetReader, target Topology, client *http.Client, origin string, probe func(context.Context, []DNSProbe) error, report func(string)) (FleetSnapshot, error) {
 	snapshot, err := reader.Inspect(ctx)
 	if err != nil {
 		return snapshot, fmt.Errorf("fleet topology: %w", err)
@@ -20,7 +20,7 @@ func Preflight(ctx context.Context, reader *FleetReader, client *http.Client, or
 	if report != nil {
 		report(fmt.Sprintf("verified %d distinct engine identities and both VIP endpoint sets (legacy selectors=%t)", len(snapshot.Pods), snapshot.LegacySelectors))
 	}
-	if err := reader.CheckNodes(ctx, snapshot); err != nil {
+	if err := reader.CheckNodes(ctx, snapshot, target); err != nil {
 		return snapshot, fmt.Errorf("node capacity/announcers: %w", err)
 	}
 	if report != nil {
