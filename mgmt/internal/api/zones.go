@@ -54,6 +54,8 @@ func zoneOut(z *zone.Zone) Zone {
 		ZonemdGenerate:  z.ZonemdGenerate, ZonemdVerify: ZonemdVerify(z.ZonemdVerify),
 		ZonemdStatus: ZonemdStatus(z.ZonemdStatus), ZonemdError: z.ZonemdError,
 		CatalogZoneId: z.CatalogZoneID, CatalogMemberLabel: z.CatalogMemberLabel,
+		ViewCount: z.ViewCount, ViewOf: z.ViewOf, ViewName: z.ViewName, State: ZoneState(z.State),
+		MatchCidrs: prefixesOut(z.MatchCIDRs), ConfigRevision: z.ConfigRevision,
 	}
 	if z.Kind == "secondary" {
 		out.SecondaryStatus = &ZoneSecondaryStatus{
@@ -74,7 +76,7 @@ func zoneErr(err error) error {
 	case errors.As(err, &zve) && (zve.Code == "invalid_zonemd" || zve.Code == "invalid_catalog_zone_id"):
 		return coded(http.StatusBadRequest, zve.Code, "%s", zve.Message)
 	}
-	return err
+	return conflictErr(err)
 }
 
 // UnmarshalJSON decodes a ZoneUpdate, keeping an explicit "catalog_zone_id": null apart from an
@@ -324,7 +326,8 @@ func (h *handlers) UpdateZone(ctx context.Context, req UpdateZoneRequestObject) 
 }
 
 func (h *handlers) DeleteZone(ctx context.Context, req DeleteZoneRequestObject) (DeleteZoneResponseObject, error) {
-	if err := h.d.Zones.DeleteZone(ctx, PrincipalFrom(ctx).Actor(), req.ZoneId, req.Params.Revision); err != nil {
+	cascade := req.Params.Cascade != nil && *req.Params.Cascade
+	if err := h.d.Zones.DeleteZoneCascade(ctx, PrincipalFrom(ctx).Actor(), req.ZoneId, req.Params.Revision, cascade); err != nil {
 		return nil, zoneErr(err)
 	}
 	return DeleteZone204Response{}, nil

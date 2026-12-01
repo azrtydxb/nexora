@@ -383,6 +383,7 @@ func serve(ctx context.Context, stdout io.Writer) error {
 	zones := &zone.Service{Store: st, Build: build, Signer: &dnssec.Store{Box: box}, Now: time.Now}
 	catalogZones := &catzone.Service{Store: st, Zones: zones, Build: build}
 	zones.CatalogChanged = catalogZones.Regenerate
+	zones.SplitDNSGate = splitDNSGate
 	zoneDNSSEC := &dnssec.Service{Store: st, Box: box, Zones: zones}
 	go func() { _ = (&dnssec.Maintainer{Store: st, Service: zoneDNSSEC, Tick: 5 * time.Second}).Run(ctx) }()
 	tsigKeys := &tsigkey.Service{Store: st, Build: build, Box: box}
@@ -528,3 +529,17 @@ func buildQueryLog(cfg config.Config) (backend querylog.Backend, builtin *queryl
 
 // queryLogToManagement reports whether engines send their query logs to the management plane.
 func queryLogToManagement(cfg config.Config) bool { return cfg.QueryLogBackend == "builtin" }
+
+// splitDNSGate adapts control.SplitDNSCompatible to the zone service's capability gate. The
+// missing capabilities travel in Reason as "missing a,b"; the API turns them back into a list.
+func splitDNSGate(ctx context.Context, tx pgx.Tx, engineGroupID *uuid.UUID) ([]zone.Blocker, error) {
+	bs, err := control.SplitDNSCompatible(ctx, tx, engineGroupID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]zone.Blocker, 0, len(bs))
+	for _, b := range bs {
+		out = append(out, zone.Blocker{Kind: b.Kind, ID: b.ID, Name: b.Name, Reason: "missing " + strings.Join(b.Missing, ",")})
+	}
+	return out, nil
+}

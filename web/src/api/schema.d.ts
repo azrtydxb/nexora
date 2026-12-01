@@ -1003,6 +1003,145 @@ export interface paths {
     patch: operations["updateZone"];
     trace?: never;
   };
+  "/zones/{zoneId}/views": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        zoneId: string;
+      };
+      cookie?: never;
+    };
+    /** @description The default view and the named views of a default zone. */
+    get: operations["listZoneViews"];
+    put?: never;
+    /** @description Creates a staged named view. Its clients keep getting the default until it is activated. */
+    post: operations["createZoneView"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/zones/{zoneId}/views/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        zoneId: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Read-only. Reports which view serves a client address and whether the selected view's query ACL admits it. No DNS request is made. */
+    post: operations["previewZoneView"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/zones/{zoneId}/views/{viewId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        zoneId: string;
+        viewId: string;
+      };
+      cookie?: never;
+    };
+    get: operations["getZoneView"];
+    put?: never;
+    post?: never;
+    /** @description Deletes a named view. Its clients are served by the next matching view or the default. */
+    delete: operations["deleteZoneView"];
+    options?: never;
+    head?: never;
+    /** @description Renames a named view or replaces its client prefixes, at its revision. */
+    patch: operations["updateZoneView"];
+    trace?: never;
+  };
+  "/zones/{zoneId}/views/{viewId}/activate": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        zoneId: string;
+        viewId: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Moves a staged view to active. Refused with split_dns_incompatible while an engine or management instance lacks split-DNS support. */
+    post: operations["activateZoneView"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/zones/{zoneId}/views/{viewId}/transfer-keys/{keyId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        zoneId: string;
+        viewId: string;
+        keyId: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    /** @description Binds a TSIG key to a view (a named view or the default) for AXFR/IXFR. A key binds to at most one view of a family. */
+    put: operations["bindZoneTransferKey"];
+    post?: never;
+    delete: operations["unbindZoneTransferKey"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/zones/{zoneId}/transfer-bindings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        zoneId: string;
+      };
+      cookie?: never;
+    };
+    /** @description The TSIG key bindings of every view of the family. */
+    get: operations["listZoneTransferKeys"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/zones/{zoneId}/engine-group": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        zoneId: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    /** @description Moves the whole family (default and every view) to one engine group, at the default's revision. */
+    put: operations["setZoneEngineGroup"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/zones/{zoneId}/refresh": {
     parameters: {
       query?: never;
@@ -2610,6 +2749,148 @@ export interface components {
       zonemd_status: components["schemas"]["ZonemdStatus"];
       zonemd_error: string;
       catalog_member_label: string;
+      /** @description Named views of a default zone; 0 for a named view and for a zone without views. */
+      view_count: number;
+      /**
+       * Format: uuid
+       * @description Default zone of a named view; null for a default zone.
+       */
+      view_of: string | null;
+      /** @description Label of a named view; empty for a default zone. */
+      view_name: string;
+      /**
+       * @description A staged named view is not served until it is activated.
+       * @enum {string}
+       */
+      state: "staged" | "active";
+      /** @description Client prefixes that select a named view; empty for a default zone. */
+      match_cidrs: string[];
+      /**
+       * Format: int64
+       * @description Moves with matcher, state and binding changes, not with record edits.
+       */
+      config_revision: number;
+    };
+    /** @description One concrete view of a zone family. The default is the view that serves every client no named view claims. */
+    ZoneView: {
+      /**
+       * Format: uuid
+       * @description Concrete zone ID; use it with the /zones/{zoneId}/records and DNSSEC endpoints.
+       */
+      id: string;
+      /**
+       * Format: uuid
+       * @description ID of the default zone.
+       */
+      family_id: string;
+      /** @description View label; "default" for the default view. */
+      name: string;
+      is_default: boolean;
+      /** @enum {string} */
+      kind: "primary" | "secondary";
+      /** @enum {string} */
+      state: "staged" | "active";
+      match_cidrs: string[];
+      /** Format: int64 */
+      revision: number;
+      /** Format: int64 */
+      config_revision: number;
+      /** Format: int64 */
+      serial: number;
+      /** @description Secondary views: the first transfer completed. */
+      loaded: boolean;
+      /** Format: uuid */
+      engine_group_id: string | null;
+    };
+    ZoneViewList: {
+      /** @description The default view first, then the named views ordered by name. */
+      items: components["schemas"]["ZoneView"][];
+    };
+    ZoneViewCreate: {
+      /** @description 1-63 lowercase letters, digits or hyphens; not "default". */
+      name: string;
+      cidrs: string[];
+      /**
+       * @default primary
+       * @enum {string}
+       */
+      kind: "primary" | "secondary";
+      /**
+       * @description Primary views: copy the default's records once. Signing material, journals, transfer credentials and UPDATE grants are never copied.
+       * @default false
+       */
+      clone_default: boolean;
+      /** @description Primary views that are not cloned: apex NS targets. */
+      nameservers?: string[];
+      /** @description Secondary views: upstream endpoints. */
+      primaries?: components["schemas"]["ZoneEndpoint"][];
+    };
+    ZoneViewUpdate: {
+      /** Format: int64 */
+      revision: number;
+      name?: string;
+      cidrs?: string[];
+    };
+    ZoneRevisionBody: {
+      /** Format: int64 */
+      revision: number;
+    };
+    ZoneEngineGroupUpdate: {
+      /**
+       * Format: int64
+       * @description Revision of the default zone.
+       */
+      revision: number;
+      /**
+       * Format: uuid
+       * @description null: served by every engine group.
+       */
+      engine_group_id: string | null;
+    };
+    ZoneViewPreviewRequest: {
+      /** @description Client IP address; an IPv4-mapped IPv6 address is looked up as IPv4. */
+      address: string;
+    };
+    /** @description Read-only evaluation of view selection and the query ACL. It does not simulate the rest of the resolution chain. */
+    ZoneViewPreview: {
+      /** @description The address as evaluated (unmapped). */
+      address: string;
+      view: components["schemas"]["ZoneView"];
+      /** @description Winning client prefix; null when the default serves the client. */
+      matched_cidr: string | null;
+      query_acl: {
+        allowed: boolean;
+        /**
+         * @description zone: the view's allow_query_cidrs. access_control: the global authoritative_allow_cidrs.
+         * @enum {string}
+         */
+        source: "zone" | "access_control";
+        cidrs: string[];
+      };
+    };
+    ZoneTransferBinding: {
+      /** Format: uuid */
+      view_id: string;
+      /** Format: uuid */
+      key_id: string;
+    };
+    ZoneTransferBindingList: {
+      items: components["schemas"]["ZoneTransferBinding"][];
+    };
+    SplitDNSBlocker: {
+      /** @enum {string} */
+      kind: "engine" | "instance" | "gate";
+      id: string;
+      name: string;
+      /** @description Missing capabilities. */
+      missing: string[];
+      reason?: string;
+    };
+    /** @description A 409. split_dns_incompatible lists the blockers. */
+    ViewConflictError: {
+      code: string;
+      message: string;
+      blockers?: components["schemas"]["SplitDNSBlocker"][];
     };
     ZoneCreate: {
       /**
@@ -5975,6 +6256,8 @@ export interface operations {
     parameters: {
       query: {
         revision: components["parameters"]["Revision"];
+        /** @description Delete a default zone together with all its named views, audited as one change. Without it a default with views is refused with 409 family_has_views. */
+        cascade?: boolean;
       };
       header?: never;
       path: {
@@ -6022,6 +6305,367 @@ export interface operations {
       400: components["responses"]["Error"];
       404: components["responses"]["Error"];
       409: components["responses"]["Error"];
+      422: components["responses"]["Error"];
+    };
+  };
+  listZoneViews: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        zoneId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The views. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ZoneViewList"];
+        };
+      };
+      400: components["responses"]["Error"];
+      404: components["responses"]["Error"];
+    };
+  };
+  createZoneView: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        zoneId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ZoneViewCreate"];
+      };
+    };
+    responses: {
+      /** @description Created. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ZoneView"];
+        };
+      };
+      400: components["responses"]["Error"];
+      404: components["responses"]["Error"];
+      /** @description Conflict. A stale revision, or a split-DNS rule such as duplicate_prefix, too_many_views, view_not_ready or split_dns_incompatible (with blockers). */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ViewConflictError"];
+        };
+      };
+      422: components["responses"]["Error"];
+    };
+  };
+  previewZoneView: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        zoneId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ZoneViewPreviewRequest"];
+      };
+    };
+    responses: {
+      /** @description The selection. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ZoneViewPreview"];
+        };
+      };
+      400: components["responses"]["Error"];
+      404: components["responses"]["Error"];
+    };
+  };
+  getZoneView: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        zoneId: string;
+        viewId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The view. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ZoneView"];
+        };
+      };
+      404: components["responses"]["Error"];
+    };
+  };
+  deleteZoneView: {
+    parameters: {
+      query: {
+        revision: components["parameters"]["Revision"];
+      };
+      header?: never;
+      path: {
+        zoneId: string;
+        viewId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["Error"];
+      404: components["responses"]["Error"];
+      /** @description Conflict. A stale revision, or a split-DNS rule such as duplicate_prefix, too_many_views, view_not_ready or split_dns_incompatible (with blockers). */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ViewConflictError"];
+        };
+      };
+    };
+  };
+  updateZoneView: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        zoneId: string;
+        viewId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ZoneViewUpdate"];
+      };
+    };
+    responses: {
+      /** @description Updated. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ZoneView"];
+        };
+      };
+      400: components["responses"]["Error"];
+      404: components["responses"]["Error"];
+      /** @description Conflict. A stale revision, or a split-DNS rule such as duplicate_prefix, too_many_views, view_not_ready or split_dns_incompatible (with blockers). */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ViewConflictError"];
+        };
+      };
+    };
+  };
+  activateZoneView: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        zoneId: string;
+        viewId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ZoneRevisionBody"];
+      };
+    };
+    responses: {
+      /** @description Activated. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ZoneView"];
+        };
+      };
+      400: components["responses"]["Error"];
+      404: components["responses"]["Error"];
+      /** @description Conflict. A stale revision, or a split-DNS rule such as duplicate_prefix, too_many_views, view_not_ready or split_dns_incompatible (with blockers). */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ViewConflictError"];
+        };
+      };
+    };
+  };
+  bindZoneTransferKey: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        zoneId: string;
+        viewId: string;
+        keyId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ZoneRevisionBody"];
+      };
+    };
+    responses: {
+      /** @description Bound (idempotent). */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ZoneView"];
+        };
+      };
+      400: components["responses"]["Error"];
+      404: components["responses"]["Error"];
+      /** @description Conflict. A stale revision, or a split-DNS rule such as duplicate_prefix, too_many_views, view_not_ready or split_dns_incompatible (with blockers). */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ViewConflictError"];
+        };
+      };
+    };
+  };
+  unbindZoneTransferKey: {
+    parameters: {
+      query: {
+        revision: components["parameters"]["Revision"];
+      };
+      header?: never;
+      path: {
+        zoneId: string;
+        viewId: string;
+        keyId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Unbound (idempotent). */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ZoneView"];
+        };
+      };
+      400: components["responses"]["Error"];
+      404: components["responses"]["Error"];
+      /** @description Conflict. A stale revision, or a split-DNS rule such as duplicate_prefix, too_many_views, view_not_ready or split_dns_incompatible (with blockers). */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ViewConflictError"];
+        };
+      };
+    };
+  };
+  listZoneTransferKeys: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        zoneId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The bindings. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ZoneTransferBindingList"];
+        };
+      };
+      404: components["responses"]["Error"];
+    };
+  };
+  setZoneEngineGroup: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        zoneId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ZoneEngineGroupUpdate"];
+      };
+    };
+    responses: {
+      /** @description Moved. The family's views. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ZoneViewList"];
+        };
+      };
+      400: components["responses"]["Error"];
+      404: components["responses"]["Error"];
+      /** @description Conflict. A stale revision, or a split-DNS rule such as duplicate_prefix, too_many_views, view_not_ready or split_dns_incompatible (with blockers). */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ViewConflictError"];
+        };
+      };
       422: components["responses"]["Error"];
     };
   };
