@@ -49,7 +49,7 @@ func TestMemberFailureLive(t *testing.T) {
 	if before.LegacySelectors || len(before.Pods) != 4 {
 		t.Fatal("complete paired fleet required")
 	}
-	if err = reader.CheckNodes(ctx, before); err != nil {
+	if err = reader.CheckNodes(ctx, before, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err = CheckFleetManagement(ctx, client, "https://nexora.kw.watteel.lab", before); err != nil {
@@ -182,7 +182,7 @@ func TestMemberFailureLive(t *testing.T) {
 	if err = checkControllers(final); err != nil {
 		t.Fatal(err)
 	}
-	if err = reader.CheckNodes(ctx, final); err != nil {
+	if err = reader.CheckNodes(ctx, final, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err = CheckFleetManagement(ctx, client, "https://nexora.kw.watteel.lab", final); err != nil {

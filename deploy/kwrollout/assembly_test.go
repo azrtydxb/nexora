@@ -282,9 +282,40 @@ func TestNodeCapacityAndVIPFailures(t *testing.T) {
 			}
 			return nil, fmt.Errorf("unexpected %v", args)
 		}}
-		err := r.CheckNodes(context.Background(), FleetSnapshot{})
+		err := r.CheckNodes(context.Background(), FleetSnapshot{}, "")
 		if (mode == "ok") != (err == nil) {
 			t.Fatalf("mode=%s err=%v", mode, err)
 		}
+	}
+}
+
+// A two-engine rollout starts from the live paired fleet after the VIP announcers moved off
+// master-11 (the paired-only members' node). The node and announcer check must judge the
+// two-engine target, not the fleet's own paired layout, or the transition can never start.
+func TestCheckNodesJudgesTargetTopology(t *testing.T) {
+	nodes, pods := nodeFixtureJSON()
+	policies := strings.NewReplacer(`"master-12","master-11"`, `"master-12"`, `"master-13","master-11"`, `"master-13"`).Replace(l2PoliciesFixture)
+	holders := map[string]string{"cilium-l2announce-nexora-nexora-dns": "master-12", "cilium-l2announce-nexora-nexora-dns-2": "master-13"}
+	r := &FleetReader{execute: func(_ context.Context, _ []byte, args ...string) ([]byte, error) {
+		switch args[1] {
+		case "nodes":
+			return nodes, nil
+		case "pods":
+			return pods, nil
+		case "services":
+			return []byte(l2ServicesFixture), nil
+		case "ciliuml2announcementpolicies":
+			return []byte(policies), nil
+		case "lease":
+			return []byte(fmt.Sprintf(`{"spec":{"holderIdentity":%q}}`, holders[args[2]])), nil
+		}
+		return nil, fmt.Errorf("unexpected %v", args)
+	}}
+	live := FleetSnapshot{Topology: TopologyPaired}
+	if err := r.CheckNodes(context.Background(), live, TopologyTwoEngine); err != nil {
+		t.Fatalf("two-engine target from a paired fleet: %v", err)
+	}
+	if err := r.CheckNodes(context.Background(), live, ""); err == nil || !strings.Contains(err.Error(), "master-11") {
+		t.Fatalf("paired check must still require master-11 to announce: %v", err)
 	}
 }
