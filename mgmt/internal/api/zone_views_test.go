@@ -314,8 +314,8 @@ func TestZoneViewsActivationGateAndPreview(t *testing.T) {
 	}
 
 	// The capability gate refuses with blockers: kind, id, name, missing.
-	z.blockers = []zone.Blocker{{Kind: "engine", ID: "e-1", Name: "node-a", Reason: "missing split_dns.v1"},
-		{Kind: "instance", ID: "mgmt-0", Reason: "missing split_dns.v1,other"}}
+	z.blockers = []zone.Blocker{{Kind: "engine", ID: "e-1", Name: "node-a", Missing: []string{"split_dns.v1"}},
+		{Kind: "instance", ID: "mgmt-0", Missing: []string{"split_dns.v1", "other"}}}
 	e := z.expectErr(z.op, "POST", base+"/"+lan.ID+"/activate", map[string]any{"revision": lan.Revision}, 409, "split_dns_incompatible")
 	if len(e.Blockers) != 2 || e.Blockers[0].Kind != "engine" || e.Blockers[0].ID != "e-1" || e.Blockers[0].Name != "node-a" ||
 		len(e.Blockers[0].Missing) != 1 || e.Blockers[0].Missing[0] != "split_dns.v1" ||
@@ -493,7 +493,7 @@ func TestZoneViewsEngineGroupMoveGated(t *testing.T) {
 	}
 	var cur map[string]any
 	z.must(z.op, "GET", "/zones/"+id, nil, 200, &cur)
-	z.blockers = []zone.Blocker{{Kind: "engine", ID: "e-9", Name: "old-node", Reason: "missing split_dns.v1"}}
+	z.blockers = []zone.Blocker{{Kind: "engine", ID: "e-9", Name: "old-node", Missing: []string{"split_dns.v1"}}}
 	e := z.expectErr(z.op, "PUT", "/zones/"+id+"/engine-group", map[string]any{"revision": cur["revision"], "engine_group_id": group}, http.StatusConflict, "split_dns_incompatible")
 	if len(e.Blockers) != 1 || e.Blockers[0].Name != "old-node" || e.Blockers[0].Kind != "engine" || len(e.Blockers[0].Missing) != 1 {
 		t.Fatalf("blockers: %+v", e.Blockers)
