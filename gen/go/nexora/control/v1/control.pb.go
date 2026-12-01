@@ -501,6 +501,57 @@ func (AuthZoneKind) EnumDescriptor() ([]byte, []int) {
 	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{8}
 }
 
+// Split DNS: whether a zone view can be served right now. An UNAVAILABLE view (for example a secondary
+// view with no loaded data) answers SERVFAIL for its clients and never falls through to another view.
+type AuthViewState int32
+
+const (
+	AuthViewState_AUTH_VIEW_STATE_UNSPECIFIED AuthViewState = 0 // treated as ACTIVE (management without split DNS)
+	AuthViewState_AUTH_VIEW_STATE_ACTIVE      AuthViewState = 1
+	AuthViewState_AUTH_VIEW_STATE_UNAVAILABLE AuthViewState = 2
+)
+
+// Enum value maps for AuthViewState.
+var (
+	AuthViewState_name = map[int32]string{
+		0: "AUTH_VIEW_STATE_UNSPECIFIED",
+		1: "AUTH_VIEW_STATE_ACTIVE",
+		2: "AUTH_VIEW_STATE_UNAVAILABLE",
+	}
+	AuthViewState_value = map[string]int32{
+		"AUTH_VIEW_STATE_UNSPECIFIED": 0,
+		"AUTH_VIEW_STATE_ACTIVE":      1,
+		"AUTH_VIEW_STATE_UNAVAILABLE": 2,
+	}
+)
+
+func (x AuthViewState) Enum() *AuthViewState {
+	p := new(AuthViewState)
+	*p = x
+	return p
+}
+
+func (x AuthViewState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (AuthViewState) Descriptor() protoreflect.EnumDescriptor {
+	return file_nexora_control_v1_control_proto_enumTypes[9].Descriptor()
+}
+
+func (AuthViewState) Type() protoreflect.EnumType {
+	return &file_nexora_control_v1_control_proto_enumTypes[9]
+}
+
+func (x AuthViewState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use AuthViewState.Descriptor instead.
+func (AuthViewState) EnumDescriptor() ([]byte, []int) {
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{9}
+}
+
 type LogLevel int32
 
 const (
@@ -540,11 +591,11 @@ func (x LogLevel) String() string {
 }
 
 func (LogLevel) Descriptor() protoreflect.EnumDescriptor {
-	return file_nexora_control_v1_control_proto_enumTypes[9].Descriptor()
+	return file_nexora_control_v1_control_proto_enumTypes[10].Descriptor()
 }
 
 func (LogLevel) Type() protoreflect.EnumType {
-	return &file_nexora_control_v1_control_proto_enumTypes[9]
+	return &file_nexora_control_v1_control_proto_enumTypes[10]
 }
 
 func (x LogLevel) Number() protoreflect.EnumNumber {
@@ -553,7 +604,7 @@ func (x LogLevel) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use LogLevel.Descriptor instead.
 func (LogLevel) EnumDescriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{9}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{10}
 }
 
 type ZonemdVerify int32
@@ -592,11 +643,11 @@ func (x ZonemdVerify) String() string {
 }
 
 func (ZonemdVerify) Descriptor() protoreflect.EnumDescriptor {
-	return file_nexora_control_v1_control_proto_enumTypes[10].Descriptor()
+	return file_nexora_control_v1_control_proto_enumTypes[11].Descriptor()
 }
 
 func (ZonemdVerify) Type() protoreflect.EnumType {
-	return &file_nexora_control_v1_control_proto_enumTypes[10]
+	return &file_nexora_control_v1_control_proto_enumTypes[11]
 }
 
 func (x ZonemdVerify) Number() protoreflect.EnumNumber {
@@ -605,7 +656,7 @@ func (x ZonemdVerify) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ZonemdVerify.Descriptor instead.
 func (ZonemdVerify) EnumDescriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{10}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{11}
 }
 
 type ZonemdStatus int32
@@ -647,11 +698,11 @@ func (x ZonemdStatus) String() string {
 }
 
 func (ZonemdStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_nexora_control_v1_control_proto_enumTypes[11].Descriptor()
+	return file_nexora_control_v1_control_proto_enumTypes[12].Descriptor()
 }
 
 func (ZonemdStatus) Type() protoreflect.EnumType {
-	return &file_nexora_control_v1_control_proto_enumTypes[11]
+	return &file_nexora_control_v1_control_proto_enumTypes[12]
 }
 
 func (x ZonemdStatus) Number() protoreflect.EnumNumber {
@@ -660,7 +711,7 @@ func (x ZonemdStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ZonemdStatus.Descriptor instead.
 func (ZonemdStatus) EnumDescriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{11}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{12}
 }
 
 type CertificateRequest_Reason int32
@@ -696,11 +747,11 @@ func (x CertificateRequest_Reason) String() string {
 }
 
 func (CertificateRequest_Reason) Descriptor() protoreflect.EnumDescriptor {
-	return file_nexora_control_v1_control_proto_enumTypes[12].Descriptor()
+	return file_nexora_control_v1_control_proto_enumTypes[13].Descriptor()
 }
 
 func (CertificateRequest_Reason) Type() protoreflect.EnumType {
-	return &file_nexora_control_v1_control_proto_enumTypes[12]
+	return &file_nexora_control_v1_control_proto_enumTypes[13]
 }
 
 func (x CertificateRequest_Reason) Number() protoreflect.EnumNumber {
@@ -1041,8 +1092,12 @@ type Hello struct {
 	AppliedVersion       uint64                 `protobuf:"varint,3,opt,name=applied_version,json=appliedVersion,proto3" json:"applied_version,omitempty"` // 0 when nothing applied
 	EngineVersion        string                 `protobuf:"bytes,4,opt,name=engine_version,json=engineVersion,proto3" json:"engine_version,omitempty"`
 	TlsFingerprintSha256 string                 `protobuf:"bytes,300,opt,name=tls_fingerprint_sha256,json=tlsFingerprintSha256,proto3" json:"tls_fingerprint_sha256,omitempty"` // M2: empty when the engine holds no DNS serving certificate
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// Split DNS: optional features this engine build supports; today only "split_dns.v1". Management
+	// stores them per engine and never delivers a snapshot whose required_capabilities the engine
+	// lacks. An old engine sends none, so it counts as lacking every capability.
+	Capabilities  []string `protobuf:"bytes,1400,rep,name=capabilities,proto3" json:"capabilities,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Hello) Reset() {
@@ -1108,6 +1163,13 @@ func (x *Hello) GetTlsFingerprintSha256() string {
 		return x.TlsFingerprintSha256
 	}
 	return ""
+}
+
+func (x *Hello) GetCapabilities() []string {
+	if x != nil {
+		return x.Capabilities
+	}
+	return nil
 }
 
 type Applied struct {
@@ -1500,10 +1562,17 @@ type ConfigSnapshot struct {
 	AuthoritativeAllowCidrs []string `protobuf:"bytes,700,rep,name=authoritative_allow_cidrs,json=authoritativeAllowCidrs,proto3" json:"authoritative_allow_cidrs,omitempty"` // M6: hosted-zone query ACL default; used only when authoritative_acl_set
 	AuthoritativeAclSet     bool     `protobuf:"varint,701,opt,name=authoritative_acl_set,json=authoritativeAclSet,proto3" json:"authoritative_acl_set,omitempty"`            // M6: false (pre-M6 management): hosted zones answer every client
 	// M8: DNS protocols.
-	Mdns          *MdnsConfig `protobuf:"bytes,900,opt,name=mdns,proto3" json:"mdns,omitempty"` // M8: absent = mDNS gateway and reflector off
-	Odoh          *OdohConfig `protobuf:"bytes,901,opt,name=odoh,proto3" json:"odoh,omitempty"` // M8: absent = ODoH target and proxy off
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Mdns *MdnsConfig `protobuf:"bytes,900,opt,name=mdns,proto3" json:"mdns,omitempty"` // M8: absent = mDNS gateway and reflector off
+	Odoh *OdohConfig `protobuf:"bytes,901,opt,name=odoh,proto3" json:"odoh,omitempty"` // M8: absent = ODoH target and proxy off
+	// Split DNS: capabilities the engine must support to apply this snapshot ("split_dns.v1").
+	// Management sets it only when the snapshot holds a split zone family (a named view); otherwise it
+	// stays empty so old engines keep working. A new engine rejects (Rejected) a snapshot that requires
+	// a capability it does not know. An old engine ignores this field, but a split snapshot also lists
+	// the same origin more than once in auth_zones, which an old engine rejects as a duplicate origin
+	// and so fails closed: it never serves a private view as the default one.
+	RequiredCapabilities []string `protobuf:"bytes,1400,rep,name=required_capabilities,json=requiredCapabilities,proto3" json:"required_capabilities,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *ConfigSnapshot) Reset() {
@@ -1693,6 +1762,13 @@ func (x *ConfigSnapshot) GetMdns() *MdnsConfig {
 func (x *ConfigSnapshot) GetOdoh() *OdohConfig {
 	if x != nil {
 		return x.Odoh
+	}
+	return nil
+}
+
+func (x *ConfigSnapshot) GetRequiredCapabilities() []string {
+	if x != nil {
+		return x.RequiredCapabilities
 	}
 	return nil
 }
@@ -4272,6 +4348,17 @@ type AuthZone struct {
 	PrimaryTsigKeys  []string `protobuf:"bytes,200,rep,name=primary_tsig_keys,json=primaryTsigKeys,proto3" json:"primary_tsig_keys,omitempty"`
 	AllowQueryCidrs  []string `protobuf:"bytes,700,rep,name=allow_query_cidrs,json=allowQueryCidrs,proto3" json:"allow_query_cidrs,omitempty"`    // M6: empty = ConfigSnapshot.authoritative_allow_cidrs
 	UpdateAllowCidrs []string `protobuf:"bytes,701,rep,name=update_allow_cidrs,json=updateAllowCidrs,proto3" json:"update_allow_cidrs,omitempty"` // M6: empty = any source (TSIG still required)
+	// Split DNS (1400-1499). Several AuthZone entries may share the same name when they are views of one
+	// family. Management always sets zone_id, even without split DNS; old engines ignore it. A new
+	// engine keys zone state, image reuse, delta advance and transfers by zone_id, and falls back to the
+	// name only when zone_id is empty and the snapshot has no split family.
+	ZoneId           string        `protobuf:"bytes,1400,opt,name=zone_id,json=zoneId,proto3" json:"zone_id,omitempty"`                                 // UUID of this zone view; stable across edits
+	FamilyId         string        `protobuf:"bytes,1401,opt,name=family_id,json=familyId,proto3" json:"family_id,omitempty"`                           // UUID shared by all views of one origin; empty = not split
+	ViewName         string        `protobuf:"bytes,1402,opt,name=view_name,json=viewName,proto3" json:"view_name,omitempty"`                           // operator name of the view; empty for the default view
+	MatchCidrs       []string      `protobuf:"bytes,1403,rep,name=match_cidrs,json=matchCidrs,proto3" json:"match_cidrs,omitempty"`                     // client networks that select this view; empty = default view
+	ConfigRevision   uint64        `protobuf:"varint,1404,opt,name=config_revision,json=configRevision,proto3" json:"config_revision,omitempty"`        // bumps on any change to this view's bindings or matching
+	TransferBindKeys []string      `protobuf:"bytes,1405,rep,name=transfer_bind_keys,json=transferBindKeys,proto3" json:"transfer_bind_keys,omitempty"` // TSIG key names bound to this view for transfers
+	State            AuthViewState `protobuf:"varint,1406,opt,name=state,proto3,enum=nexora.control.v1.AuthViewState" json:"state,omitempty"`           // UNSPECIFIED = ACTIVE
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -4411,6 +4498,55 @@ func (x *AuthZone) GetUpdateAllowCidrs() []string {
 	return nil
 }
 
+func (x *AuthZone) GetZoneId() string {
+	if x != nil {
+		return x.ZoneId
+	}
+	return ""
+}
+
+func (x *AuthZone) GetFamilyId() string {
+	if x != nil {
+		return x.FamilyId
+	}
+	return ""
+}
+
+func (x *AuthZone) GetViewName() string {
+	if x != nil {
+		return x.ViewName
+	}
+	return ""
+}
+
+func (x *AuthZone) GetMatchCidrs() []string {
+	if x != nil {
+		return x.MatchCidrs
+	}
+	return nil
+}
+
+func (x *AuthZone) GetConfigRevision() uint64 {
+	if x != nil {
+		return x.ConfigRevision
+	}
+	return 0
+}
+
+func (x *AuthZone) GetTransferBindKeys() []string {
+	if x != nil {
+		return x.TransferBindKeys
+	}
+	return nil
+}
+
+func (x *AuthZone) GetState() AuthViewState {
+	if x != nil {
+		return x.State
+	}
+	return AuthViewState_AUTH_VIEW_STATE_UNSPECIFIED
+}
+
 type TsigSecret struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`                                                 // absolute, lowercase
@@ -4519,13 +4655,18 @@ func (x *KeyMaterial) GetTsigKeys() []*TsigSecret {
 }
 
 type NotifyReceived struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Zone          string                 `protobuf:"bytes,1,opt,name=zone,proto3" json:"zone,omitempty"`
-	Source        string                 `protobuf:"bytes,2,opt,name=source,proto3" json:"source,omitempty"` // "ip:port"
-	Serial        uint32                 `protobuf:"varint,3,opt,name=serial,proto3" json:"serial,omitempty"`
-	HasSerial     bool                   `protobuf:"varint,4,opt,name=has_serial,json=hasSerial,proto3" json:"has_serial,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Zone      string                 `protobuf:"bytes,1,opt,name=zone,proto3" json:"zone,omitempty"`
+	Source    string                 `protobuf:"bytes,2,opt,name=source,proto3" json:"source,omitempty"` // "ip:port"
+	Serial    uint32                 `protobuf:"varint,3,opt,name=serial,proto3" json:"serial,omitempty"`
+	HasSerial bool                   `protobuf:"varint,4,opt,name=has_serial,json=hasSerial,proto3" json:"has_serial,omitempty"`
+	// Split DNS (1400-1499). The engine sets these when it has resolved which view the NOTIFY targets;
+	// management uses them to pick the view when several share the zone name.
+	ZoneId         string `protobuf:"bytes,1400,opt,name=zone_id,json=zoneId,proto3" json:"zone_id,omitempty"`                          // AuthZone.zone_id the engine matched; empty = by name only
+	TsigKey        string `protobuf:"bytes,1401,opt,name=tsig_key,json=tsigKey,proto3" json:"tsig_key,omitempty"`                       // key name that verified the NOTIFY; empty = unsigned
+	ConfigRevision uint64 `protobuf:"varint,1402,opt,name=config_revision,json=configRevision,proto3" json:"config_revision,omitempty"` // AuthZone.config_revision the engine held when it matched
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *NotifyReceived) Reset() {
@@ -4586,15 +4727,40 @@ func (x *NotifyReceived) GetHasSerial() bool {
 	return false
 }
 
+func (x *NotifyReceived) GetZoneId() string {
+	if x != nil {
+		return x.ZoneId
+	}
+	return ""
+}
+
+func (x *NotifyReceived) GetTsigKey() string {
+	if x != nil {
+		return x.TsigKey
+	}
+	return ""
+}
+
+func (x *NotifyReceived) GetConfigRevision() uint64 {
+	if x != nil {
+		return x.ConfigRevision
+	}
+	return 0
+}
+
 type UpdateRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
-	Zone          string                 `protobuf:"bytes,2,opt,name=zone,proto3" json:"zone,omitempty"`
-	Client        string                 `protobuf:"bytes,3,opt,name=client,proto3" json:"client,omitempty"`                  // "ip:port"
-	Message       []byte                 `protobuf:"bytes,4,opt,name=message,proto3" json:"message,omitempty"`                // complete UPDATE wire message including its TSIG RR
-	TsigKey       string                 `protobuf:"bytes,5,opt,name=tsig_key,json=tsigKey,proto3" json:"tsig_key,omitempty"` // key that verified on the engine
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	RequestId string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	Zone      string                 `protobuf:"bytes,2,opt,name=zone,proto3" json:"zone,omitempty"`
+	Client    string                 `protobuf:"bytes,3,opt,name=client,proto3" json:"client,omitempty"`                  // "ip:port"
+	Message   []byte                 `protobuf:"bytes,4,opt,name=message,proto3" json:"message,omitempty"`                // complete UPDATE wire message including its TSIG RR
+	TsigKey   string                 `protobuf:"bytes,5,opt,name=tsig_key,json=tsigKey,proto3" json:"tsig_key,omitempty"` // key that verified on the engine
+	// Split DNS (1400-1499): the view the engine routed this UPDATE to, so management applies it to
+	// that view and not to another view of the same name.
+	ZoneId         string `protobuf:"bytes,1400,opt,name=zone_id,json=zoneId,proto3" json:"zone_id,omitempty"`                          // AuthZone.zone_id; empty = by name only (old engine)
+	ConfigRevision uint64 `protobuf:"varint,1401,opt,name=config_revision,json=configRevision,proto3" json:"config_revision,omitempty"` // AuthZone.config_revision the engine held
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *UpdateRequest) Reset() {
@@ -4660,6 +4826,20 @@ func (x *UpdateRequest) GetTsigKey() string {
 		return x.TsigKey
 	}
 	return ""
+}
+
+func (x *UpdateRequest) GetZoneId() string {
+	if x != nil {
+		return x.ZoneId
+	}
+	return ""
+}
+
+func (x *UpdateRequest) GetConfigRevision() uint64 {
+	if x != nil {
+		return x.ConfigRevision
+	}
+	return 0
 }
 
 type UpdateResult struct {
@@ -5646,13 +5826,15 @@ const file_nexora_control_v1_control_proto_rawDesc = "" +
 	"\x0eupdate_request\x18\xc9\x01 \x01(\v2 .nexora.control.v1.UpdateRequestH\x00R\rupdateRequest\x12K\n" +
 	"\fcert_request\x18\xf4\x03 \x01(\v2%.nexora.control.v1.CertificateRequestH\x00R\vcertRequest\x12;\n" +
 	"\tlog_batch\x18\xbc\x05 \x01(\v2\x1b.nexora.control.v1.LogBatchH\x00R\blogBatchB\x05\n" +
-	"\x03msg\"\xc8\x01\n" +
+	"\x03msg\"\xed\x01\n" +
 	"\x05Hello\x12\x1b\n" +
 	"\tengine_id\x18\x01 \x01(\tR\bengineId\x12\x1b\n" +
 	"\tnode_name\x18\x02 \x01(\tR\bnodeName\x12'\n" +
 	"\x0fapplied_version\x18\x03 \x01(\x04R\x0eappliedVersion\x12%\n" +
 	"\x0eengine_version\x18\x04 \x01(\tR\rengineVersion\x125\n" +
-	"\x16tls_fingerprint_sha256\x18\xac\x02 \x01(\tR\x14tlsFingerprintSha256\"H\n" +
+	"\x16tls_fingerprint_sha256\x18\xac\x02 \x01(\tR\x14tlsFingerprintSha256\x12#\n" +
+	"\fcapabilities\x18\xf8\n" +
+	" \x03(\tR\fcapabilities\"H\n" +
 	"\aApplied\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x04R\aversion\x12#\n" +
 	"\rpersist_error\x18\x02 \x01(\tR\fpersistError\"<\n" +
@@ -5674,7 +5856,7 @@ const file_nexora_control_v1_control_proto_rawDesc = "" +
 	"\todoh_keys\x18\x84\a \x01(\v2\x1b.nexora.control.v1.OdohKeysH\x00R\bodohKeysB\x05\n" +
 	"\x03msg\"5\n" +
 	"\fVersionAhead\x12%\n" +
-	"\x0eserver_version\x18\x01 \x01(\x04R\rserverVersion\"\xb2\n" +
+	"\x0eserver_version\x18\x01 \x01(\x04R\rserverVersion\"\xe8\n" +
 	"\n" +
 	"\x0eConfigSnapshot\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x04R\aversion\x12&\n" +
@@ -5700,7 +5882,9 @@ const file_nexora_control_v1_control_proto_rawDesc = "" +
 	"\x19authoritative_allow_cidrs\x18\xbc\x05 \x03(\tR\x17authoritativeAllowCidrs\x123\n" +
 	"\x15authoritative_acl_set\x18\xbd\x05 \x01(\bR\x13authoritativeAclSet\x122\n" +
 	"\x04mdns\x18\x84\a \x01(\v2\x1d.nexora.control.v1.MdnsConfigR\x04mdns\x122\n" +
-	"\x04odoh\x18\x85\a \x01(\v2\x1d.nexora.control.v1.OdohConfigR\x04odoh\"u\n" +
+	"\x04odoh\x18\x85\a \x01(\v2\x1d.nexora.control.v1.OdohConfigR\x04odoh\x124\n" +
+	"\x15required_capabilities\x18\xf8\n" +
+	" \x03(\tR\x14requiredCapabilities\"u\n" +
 	"\x0eResolverConfig\x12?\n" +
 	"\bstrategy\x18\x01 \x01(\x0e2#.nexora.control.v1.UpstreamStrategyR\bstrategy\x12\"\n" +
 	"\fparallel_max\x18\xbc\x05 \x01(\rR\vparallelMax\"\xa9\x01\n" +
@@ -5938,7 +6122,7 @@ const file_nexora_control_v1_control_proto_rawDesc = "" +
 	"\btsig_key\x18\x02 \x01(\tR\atsigKey\"C\n" +
 	"\fNotifyTarget\x12\x18\n" +
 	"\aaddress\x18\x01 \x01(\tR\aaddress\x12\x19\n" +
-	"\btsig_key\x18\x02 \x01(\tR\atsigKey\"\x87\x05\n" +
+	"\btsig_key\x18\x02 \x01(\tR\atsigKey\"\x91\a\n" +
 	"\bAuthZone\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x123\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x1f.nexora.control.v1.AuthZoneKindR\x04kind\x12\x16\n" +
@@ -5955,27 +6139,52 @@ const file_nexora_control_v1_control_proto_rawDesc = "" +
 	"\aexpired\x18\f \x01(\bR\aexpired\x12+\n" +
 	"\x11primary_tsig_keys\x18\xc8\x01 \x03(\tR\x0fprimaryTsigKeys\x12+\n" +
 	"\x11allow_query_cidrs\x18\xbc\x05 \x03(\tR\x0fallowQueryCidrs\x12-\n" +
-	"\x12update_allow_cidrs\x18\xbd\x05 \x03(\tR\x10updateAllowCidrs\"x\n" +
+	"\x12update_allow_cidrs\x18\xbd\x05 \x03(\tR\x10updateAllowCidrs\x12\x18\n" +
+	"\azone_id\x18\xf8\n" +
+	" \x01(\tR\x06zoneId\x12\x1c\n" +
+	"\tfamily_id\x18\xf9\n" +
+	" \x01(\tR\bfamilyId\x12\x1c\n" +
+	"\tview_name\x18\xfa\n" +
+	" \x01(\tR\bviewName\x12 \n" +
+	"\vmatch_cidrs\x18\xfb\n" +
+	" \x03(\tR\n" +
+	"matchCidrs\x12(\n" +
+	"\x0fconfig_revision\x18\xfc\n" +
+	" \x01(\x04R\x0econfigRevision\x12-\n" +
+	"\x12transfer_bind_keys\x18\xfd\n" +
+	" \x03(\tR\x10transferBindKeys\x127\n" +
+	"\x05state\x18\xfe\n" +
+	" \x01(\x0e2 .nexora.control.v1.AuthViewStateR\x05state\"x\n" +
 	"\n" +
 	"TsigSecret\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12>\n" +
 	"\talgorithm\x18\x02 \x01(\x0e2 .nexora.control.v1.TsigAlgorithmR\talgorithm\x12\x16\n" +
 	"\x06secret\x18\x03 \x01(\fR\x06secret\"I\n" +
 	"\vKeyMaterial\x12:\n" +
-	"\ttsig_keys\x18\x01 \x03(\v2\x1d.nexora.control.v1.TsigSecretR\btsigKeys\"s\n" +
+	"\ttsig_keys\x18\x01 \x03(\v2\x1d.nexora.control.v1.TsigSecretR\btsigKeys\"\xd3\x01\n" +
 	"\x0eNotifyReceived\x12\x12\n" +
 	"\x04zone\x18\x01 \x01(\tR\x04zone\x12\x16\n" +
 	"\x06source\x18\x02 \x01(\tR\x06source\x12\x16\n" +
 	"\x06serial\x18\x03 \x01(\rR\x06serial\x12\x1d\n" +
 	"\n" +
-	"has_serial\x18\x04 \x01(\bR\thasSerial\"\x8f\x01\n" +
+	"has_serial\x18\x04 \x01(\bR\thasSerial\x12\x18\n" +
+	"\azone_id\x18\xf8\n" +
+	" \x01(\tR\x06zoneId\x12\x1a\n" +
+	"\btsig_key\x18\xf9\n" +
+	" \x01(\tR\atsigKey\x12(\n" +
+	"\x0fconfig_revision\x18\xfa\n" +
+	" \x01(\x04R\x0econfigRevision\"\xd3\x01\n" +
 	"\rUpdateRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x12\n" +
 	"\x04zone\x18\x02 \x01(\tR\x04zone\x12\x16\n" +
 	"\x06client\x18\x03 \x01(\tR\x06client\x12\x18\n" +
 	"\amessage\x18\x04 \x01(\fR\amessage\x12\x19\n" +
-	"\btsig_key\x18\x05 \x01(\tR\atsigKey\"[\n" +
+	"\btsig_key\x18\x05 \x01(\tR\atsigKey\x12\x18\n" +
+	"\azone_id\x18\xf8\n" +
+	" \x01(\tR\x06zoneId\x12(\n" +
+	"\x0fconfig_revision\x18\xf9\n" +
+	" \x01(\x04R\x0econfigRevision\"[\n" +
 	"\fUpdateResult\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x14\n" +
@@ -6107,7 +6316,11 @@ const file_nexora_control_v1_control_proto_rawDesc = "" +
 	"\fAuthZoneKind\x12\x1e\n" +
 	"\x1aAUTH_ZONE_KIND_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16AUTH_ZONE_KIND_PRIMARY\x10\x01\x12\x1c\n" +
-	"\x18AUTH_ZONE_KIND_SECONDARY\x10\x02*w\n" +
+	"\x18AUTH_ZONE_KIND_SECONDARY\x10\x02*m\n" +
+	"\rAuthViewState\x12\x1f\n" +
+	"\x1bAUTH_VIEW_STATE_UNSPECIFIED\x10\x00\x12\x1a\n" +
+	"\x16AUTH_VIEW_STATE_ACTIVE\x10\x01\x12\x1f\n" +
+	"\x1bAUTH_VIEW_STATE_UNAVAILABLE\x10\x02*w\n" +
 	"\bLogLevel\x12\x19\n" +
 	"\x15LOG_LEVEL_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fLOG_LEVEL_ERROR\x10\x01\x12\x12\n" +
@@ -6142,7 +6355,7 @@ func file_nexora_control_v1_control_proto_rawDescGZIP() []byte {
 	return file_nexora_control_v1_control_proto_rawDescData
 }
 
-var file_nexora_control_v1_control_proto_enumTypes = make([]protoimpl.EnumInfo, 13)
+var file_nexora_control_v1_control_proto_enumTypes = make([]protoimpl.EnumInfo, 14)
 var file_nexora_control_v1_control_proto_msgTypes = make([]protoimpl.MessageInfo, 69)
 var file_nexora_control_v1_control_proto_goTypes = []any{
 	(UpstreamStrategy)(0),          // 0: nexora.control.v1.UpstreamStrategy
@@ -6154,180 +6367,182 @@ var file_nexora_control_v1_control_proto_goTypes = []any{
 	(TsigAlgorithm)(0),             // 6: nexora.control.v1.TsigAlgorithm
 	(TrustAnchorState)(0),          // 7: nexora.control.v1.TrustAnchorState
 	(AuthZoneKind)(0),              // 8: nexora.control.v1.AuthZoneKind
-	(LogLevel)(0),                  // 9: nexora.control.v1.LogLevel
-	(ZonemdVerify)(0),              // 10: nexora.control.v1.ZonemdVerify
-	(ZonemdStatus)(0),              // 11: nexora.control.v1.ZonemdStatus
-	(CertificateRequest_Reason)(0), // 12: nexora.control.v1.CertificateRequest.Reason
-	(*EnrollRequest)(nil),          // 13: nexora.control.v1.EnrollRequest
-	(*EnrollResponse)(nil),         // 14: nexora.control.v1.EnrollResponse
-	(*EngineMessage)(nil),          // 15: nexora.control.v1.EngineMessage
-	(*Hello)(nil),                  // 16: nexora.control.v1.Hello
-	(*Applied)(nil),                // 17: nexora.control.v1.Applied
-	(*Rejected)(nil),               // 18: nexora.control.v1.Rejected
-	(*ServerMessage)(nil),          // 19: nexora.control.v1.ServerMessage
-	(*VersionAhead)(nil),           // 20: nexora.control.v1.VersionAhead
-	(*ConfigSnapshot)(nil),         // 21: nexora.control.v1.ConfigSnapshot
-	(*ResolverConfig)(nil),         // 22: nexora.control.v1.ResolverConfig
-	(*CacheConfig)(nil),            // 23: nexora.control.v1.CacheConfig
-	(*Upstream)(nil),               // 24: nexora.control.v1.Upstream
-	(*BlobRef)(nil),                // 25: nexora.control.v1.BlobRef
-	(*FilterConfig)(nil),           // 26: nexora.control.v1.FilterConfig
-	(*TelemetryConfig)(nil),        // 27: nexora.control.v1.TelemetryConfig
-	(*GetBlobRequest)(nil),         // 28: nexora.control.v1.GetBlobRequest
-	(*BlobChunk)(nil),              // 29: nexora.control.v1.BlobChunk
-	(*UpstreamStatus)(nil),         // 30: nexora.control.v1.UpstreamStatus
-	(*Stats)(nil),                  // 31: nexora.control.v1.Stats
-	(*PolicyGroup)(nil),            // 32: nexora.control.v1.PolicyGroup
-	(*RewriteRule)(nil),            // 33: nexora.control.v1.RewriteRule
-	(*RewriteSet)(nil),             // 34: nexora.control.v1.RewriteSet
-	(*TlsMaterial)(nil),            // 35: nexora.control.v1.TlsMaterial
-	(*TlsMaterialResult)(nil),      // 36: nexora.control.v1.TlsMaterialResult
-	(*RootHint)(nil),               // 37: nexora.control.v1.RootHint
-	(*RecursionConfig)(nil),        // 38: nexora.control.v1.RecursionConfig
-	(*ForwardZone)(nil),            // 39: nexora.control.v1.ForwardZone
-	(*TrustAnchor)(nil),            // 40: nexora.control.v1.TrustAnchor
-	(*NegativeTrustAnchor)(nil),    // 41: nexora.control.v1.NegativeTrustAnchor
-	(*DnssecConfig)(nil),           // 42: nexora.control.v1.DnssecConfig
-	(*RpzFileSource)(nil),          // 43: nexora.control.v1.RpzFileSource
-	(*RpzTransferSource)(nil),      // 44: nexora.control.v1.RpzTransferSource
-	(*RpzZone)(nil),                // 45: nexora.control.v1.RpzZone
-	(*RpzTsigKey)(nil),             // 46: nexora.control.v1.RpzTsigKey
-	(*RpzTsigKeys)(nil),            // 47: nexora.control.v1.RpzTsigKeys
-	(*RecursionStats)(nil),         // 48: nexora.control.v1.RecursionStats
-	(*TrustAnchorStatus)(nil),      // 49: nexora.control.v1.TrustAnchorStatus
-	(*DnssecStats)(nil),            // 50: nexora.control.v1.DnssecStats
-	(*RpzZoneStatus)(nil),          // 51: nexora.control.v1.RpzZoneStatus
-	(*ZoneDelta)(nil),              // 52: nexora.control.v1.ZoneDelta
-	(*TransferPolicy)(nil),         // 53: nexora.control.v1.TransferPolicy
-	(*NotifyTarget)(nil),           // 54: nexora.control.v1.NotifyTarget
-	(*AuthZone)(nil),               // 55: nexora.control.v1.AuthZone
-	(*TsigSecret)(nil),             // 56: nexora.control.v1.TsigSecret
-	(*KeyMaterial)(nil),            // 57: nexora.control.v1.KeyMaterial
-	(*NotifyReceived)(nil),         // 58: nexora.control.v1.NotifyReceived
-	(*UpdateRequest)(nil),          // 59: nexora.control.v1.UpdateRequest
-	(*UpdateResult)(nil),           // 60: nexora.control.v1.UpdateResult
-	(*CertificateRequest)(nil),     // 61: nexora.control.v1.CertificateRequest
-	(*CertificateIssued)(nil),      // 62: nexora.control.v1.CertificateIssued
-	(*RenewCertificate)(nil),       // 63: nexora.control.v1.RenewCertificate
-	(*FilterListRef)(nil),          // 64: nexora.control.v1.FilterListRef
-	(*FilterIndexStats)(nil),       // 65: nexora.control.v1.FilterIndexStats
-	(*LogRequest)(nil),             // 66: nexora.control.v1.LogRequest
-	(*LogLine)(nil),                // 67: nexora.control.v1.LogLine
-	(*LogBatch)(nil),               // 68: nexora.control.v1.LogBatch
-	(*RecursorCacheStats)(nil),     // 69: nexora.control.v1.RecursorCacheStats
-	(*MdnsConfig)(nil),             // 70: nexora.control.v1.MdnsConfig
-	(*OdohConfig)(nil),             // 71: nexora.control.v1.OdohConfig
-	(*OdohProxyTarget)(nil),        // 72: nexora.control.v1.OdohProxyTarget
-	(*OdohKeys)(nil),               // 73: nexora.control.v1.OdohKeys
-	(*OdohKey)(nil),                // 74: nexora.control.v1.OdohKey
-	nil,                            // 75: nexora.control.v1.Stats.ExportDroppedTotalEntry
-	nil,                            // 76: nexora.control.v1.Stats.QueriesByRcodeEntry
-	nil,                            // 77: nexora.control.v1.Stats.QueriesByTransportEntry
-	nil,                            // 78: nexora.control.v1.Stats.AnswersByRouteEntry
-	nil,                            // 79: nexora.control.v1.Stats.OpenConnectionsEntry
-	nil,                            // 80: nexora.control.v1.Stats.AclRefusedEntry
-	nil,                            // 81: nexora.control.v1.FilterIndexStats.BlockedByCategoryEntry
+	(AuthViewState)(0),             // 9: nexora.control.v1.AuthViewState
+	(LogLevel)(0),                  // 10: nexora.control.v1.LogLevel
+	(ZonemdVerify)(0),              // 11: nexora.control.v1.ZonemdVerify
+	(ZonemdStatus)(0),              // 12: nexora.control.v1.ZonemdStatus
+	(CertificateRequest_Reason)(0), // 13: nexora.control.v1.CertificateRequest.Reason
+	(*EnrollRequest)(nil),          // 14: nexora.control.v1.EnrollRequest
+	(*EnrollResponse)(nil),         // 15: nexora.control.v1.EnrollResponse
+	(*EngineMessage)(nil),          // 16: nexora.control.v1.EngineMessage
+	(*Hello)(nil),                  // 17: nexora.control.v1.Hello
+	(*Applied)(nil),                // 18: nexora.control.v1.Applied
+	(*Rejected)(nil),               // 19: nexora.control.v1.Rejected
+	(*ServerMessage)(nil),          // 20: nexora.control.v1.ServerMessage
+	(*VersionAhead)(nil),           // 21: nexora.control.v1.VersionAhead
+	(*ConfigSnapshot)(nil),         // 22: nexora.control.v1.ConfigSnapshot
+	(*ResolverConfig)(nil),         // 23: nexora.control.v1.ResolverConfig
+	(*CacheConfig)(nil),            // 24: nexora.control.v1.CacheConfig
+	(*Upstream)(nil),               // 25: nexora.control.v1.Upstream
+	(*BlobRef)(nil),                // 26: nexora.control.v1.BlobRef
+	(*FilterConfig)(nil),           // 27: nexora.control.v1.FilterConfig
+	(*TelemetryConfig)(nil),        // 28: nexora.control.v1.TelemetryConfig
+	(*GetBlobRequest)(nil),         // 29: nexora.control.v1.GetBlobRequest
+	(*BlobChunk)(nil),              // 30: nexora.control.v1.BlobChunk
+	(*UpstreamStatus)(nil),         // 31: nexora.control.v1.UpstreamStatus
+	(*Stats)(nil),                  // 32: nexora.control.v1.Stats
+	(*PolicyGroup)(nil),            // 33: nexora.control.v1.PolicyGroup
+	(*RewriteRule)(nil),            // 34: nexora.control.v1.RewriteRule
+	(*RewriteSet)(nil),             // 35: nexora.control.v1.RewriteSet
+	(*TlsMaterial)(nil),            // 36: nexora.control.v1.TlsMaterial
+	(*TlsMaterialResult)(nil),      // 37: nexora.control.v1.TlsMaterialResult
+	(*RootHint)(nil),               // 38: nexora.control.v1.RootHint
+	(*RecursionConfig)(nil),        // 39: nexora.control.v1.RecursionConfig
+	(*ForwardZone)(nil),            // 40: nexora.control.v1.ForwardZone
+	(*TrustAnchor)(nil),            // 41: nexora.control.v1.TrustAnchor
+	(*NegativeTrustAnchor)(nil),    // 42: nexora.control.v1.NegativeTrustAnchor
+	(*DnssecConfig)(nil),           // 43: nexora.control.v1.DnssecConfig
+	(*RpzFileSource)(nil),          // 44: nexora.control.v1.RpzFileSource
+	(*RpzTransferSource)(nil),      // 45: nexora.control.v1.RpzTransferSource
+	(*RpzZone)(nil),                // 46: nexora.control.v1.RpzZone
+	(*RpzTsigKey)(nil),             // 47: nexora.control.v1.RpzTsigKey
+	(*RpzTsigKeys)(nil),            // 48: nexora.control.v1.RpzTsigKeys
+	(*RecursionStats)(nil),         // 49: nexora.control.v1.RecursionStats
+	(*TrustAnchorStatus)(nil),      // 50: nexora.control.v1.TrustAnchorStatus
+	(*DnssecStats)(nil),            // 51: nexora.control.v1.DnssecStats
+	(*RpzZoneStatus)(nil),          // 52: nexora.control.v1.RpzZoneStatus
+	(*ZoneDelta)(nil),              // 53: nexora.control.v1.ZoneDelta
+	(*TransferPolicy)(nil),         // 54: nexora.control.v1.TransferPolicy
+	(*NotifyTarget)(nil),           // 55: nexora.control.v1.NotifyTarget
+	(*AuthZone)(nil),               // 56: nexora.control.v1.AuthZone
+	(*TsigSecret)(nil),             // 57: nexora.control.v1.TsigSecret
+	(*KeyMaterial)(nil),            // 58: nexora.control.v1.KeyMaterial
+	(*NotifyReceived)(nil),         // 59: nexora.control.v1.NotifyReceived
+	(*UpdateRequest)(nil),          // 60: nexora.control.v1.UpdateRequest
+	(*UpdateResult)(nil),           // 61: nexora.control.v1.UpdateResult
+	(*CertificateRequest)(nil),     // 62: nexora.control.v1.CertificateRequest
+	(*CertificateIssued)(nil),      // 63: nexora.control.v1.CertificateIssued
+	(*RenewCertificate)(nil),       // 64: nexora.control.v1.RenewCertificate
+	(*FilterListRef)(nil),          // 65: nexora.control.v1.FilterListRef
+	(*FilterIndexStats)(nil),       // 66: nexora.control.v1.FilterIndexStats
+	(*LogRequest)(nil),             // 67: nexora.control.v1.LogRequest
+	(*LogLine)(nil),                // 68: nexora.control.v1.LogLine
+	(*LogBatch)(nil),               // 69: nexora.control.v1.LogBatch
+	(*RecursorCacheStats)(nil),     // 70: nexora.control.v1.RecursorCacheStats
+	(*MdnsConfig)(nil),             // 71: nexora.control.v1.MdnsConfig
+	(*OdohConfig)(nil),             // 72: nexora.control.v1.OdohConfig
+	(*OdohProxyTarget)(nil),        // 73: nexora.control.v1.OdohProxyTarget
+	(*OdohKeys)(nil),               // 74: nexora.control.v1.OdohKeys
+	(*OdohKey)(nil),                // 75: nexora.control.v1.OdohKey
+	nil,                            // 76: nexora.control.v1.Stats.ExportDroppedTotalEntry
+	nil,                            // 77: nexora.control.v1.Stats.QueriesByRcodeEntry
+	nil,                            // 78: nexora.control.v1.Stats.QueriesByTransportEntry
+	nil,                            // 79: nexora.control.v1.Stats.AnswersByRouteEntry
+	nil,                            // 80: nexora.control.v1.Stats.OpenConnectionsEntry
+	nil,                            // 81: nexora.control.v1.Stats.AclRefusedEntry
+	nil,                            // 82: nexora.control.v1.FilterIndexStats.BlockedByCategoryEntry
 }
 var file_nexora_control_v1_control_proto_depIdxs = []int32{
-	16, // 0: nexora.control.v1.EngineMessage.hello:type_name -> nexora.control.v1.Hello
-	17, // 1: nexora.control.v1.EngineMessage.applied:type_name -> nexora.control.v1.Applied
-	18, // 2: nexora.control.v1.EngineMessage.rejected:type_name -> nexora.control.v1.Rejected
-	31, // 3: nexora.control.v1.EngineMessage.stats:type_name -> nexora.control.v1.Stats
-	36, // 4: nexora.control.v1.EngineMessage.tls_material_result:type_name -> nexora.control.v1.TlsMaterialResult
-	58, // 5: nexora.control.v1.EngineMessage.notify_received:type_name -> nexora.control.v1.NotifyReceived
-	59, // 6: nexora.control.v1.EngineMessage.update_request:type_name -> nexora.control.v1.UpdateRequest
-	61, // 7: nexora.control.v1.EngineMessage.cert_request:type_name -> nexora.control.v1.CertificateRequest
-	68, // 8: nexora.control.v1.EngineMessage.log_batch:type_name -> nexora.control.v1.LogBatch
-	21, // 9: nexora.control.v1.ServerMessage.snapshot:type_name -> nexora.control.v1.ConfigSnapshot
-	20, // 10: nexora.control.v1.ServerMessage.version_ahead:type_name -> nexora.control.v1.VersionAhead
-	47, // 11: nexora.control.v1.ServerMessage.rpz_tsig_keys:type_name -> nexora.control.v1.RpzTsigKeys
-	35, // 12: nexora.control.v1.ServerMessage.tls_material:type_name -> nexora.control.v1.TlsMaterial
-	57, // 13: nexora.control.v1.ServerMessage.key_material:type_name -> nexora.control.v1.KeyMaterial
-	60, // 14: nexora.control.v1.ServerMessage.update_result:type_name -> nexora.control.v1.UpdateResult
-	62, // 15: nexora.control.v1.ServerMessage.cert_issued:type_name -> nexora.control.v1.CertificateIssued
-	63, // 16: nexora.control.v1.ServerMessage.renew_certificate:type_name -> nexora.control.v1.RenewCertificate
-	66, // 17: nexora.control.v1.ServerMessage.log_request:type_name -> nexora.control.v1.LogRequest
-	73, // 18: nexora.control.v1.ServerMessage.odoh_keys:type_name -> nexora.control.v1.OdohKeys
-	22, // 19: nexora.control.v1.ConfigSnapshot.resolver:type_name -> nexora.control.v1.ResolverConfig
-	23, // 20: nexora.control.v1.ConfigSnapshot.cache:type_name -> nexora.control.v1.CacheConfig
-	24, // 21: nexora.control.v1.ConfigSnapshot.upstreams:type_name -> nexora.control.v1.Upstream
-	26, // 22: nexora.control.v1.ConfigSnapshot.filter:type_name -> nexora.control.v1.FilterConfig
-	27, // 23: nexora.control.v1.ConfigSnapshot.telemetry:type_name -> nexora.control.v1.TelemetryConfig
-	32, // 24: nexora.control.v1.ConfigSnapshot.policy_groups:type_name -> nexora.control.v1.PolicyGroup
-	34, // 25: nexora.control.v1.ConfigSnapshot.rewrite_sets:type_name -> nexora.control.v1.RewriteSet
+	17, // 0: nexora.control.v1.EngineMessage.hello:type_name -> nexora.control.v1.Hello
+	18, // 1: nexora.control.v1.EngineMessage.applied:type_name -> nexora.control.v1.Applied
+	19, // 2: nexora.control.v1.EngineMessage.rejected:type_name -> nexora.control.v1.Rejected
+	32, // 3: nexora.control.v1.EngineMessage.stats:type_name -> nexora.control.v1.Stats
+	37, // 4: nexora.control.v1.EngineMessage.tls_material_result:type_name -> nexora.control.v1.TlsMaterialResult
+	59, // 5: nexora.control.v1.EngineMessage.notify_received:type_name -> nexora.control.v1.NotifyReceived
+	60, // 6: nexora.control.v1.EngineMessage.update_request:type_name -> nexora.control.v1.UpdateRequest
+	62, // 7: nexora.control.v1.EngineMessage.cert_request:type_name -> nexora.control.v1.CertificateRequest
+	69, // 8: nexora.control.v1.EngineMessage.log_batch:type_name -> nexora.control.v1.LogBatch
+	22, // 9: nexora.control.v1.ServerMessage.snapshot:type_name -> nexora.control.v1.ConfigSnapshot
+	21, // 10: nexora.control.v1.ServerMessage.version_ahead:type_name -> nexora.control.v1.VersionAhead
+	48, // 11: nexora.control.v1.ServerMessage.rpz_tsig_keys:type_name -> nexora.control.v1.RpzTsigKeys
+	36, // 12: nexora.control.v1.ServerMessage.tls_material:type_name -> nexora.control.v1.TlsMaterial
+	58, // 13: nexora.control.v1.ServerMessage.key_material:type_name -> nexora.control.v1.KeyMaterial
+	61, // 14: nexora.control.v1.ServerMessage.update_result:type_name -> nexora.control.v1.UpdateResult
+	63, // 15: nexora.control.v1.ServerMessage.cert_issued:type_name -> nexora.control.v1.CertificateIssued
+	64, // 16: nexora.control.v1.ServerMessage.renew_certificate:type_name -> nexora.control.v1.RenewCertificate
+	67, // 17: nexora.control.v1.ServerMessage.log_request:type_name -> nexora.control.v1.LogRequest
+	74, // 18: nexora.control.v1.ServerMessage.odoh_keys:type_name -> nexora.control.v1.OdohKeys
+	23, // 19: nexora.control.v1.ConfigSnapshot.resolver:type_name -> nexora.control.v1.ResolverConfig
+	24, // 20: nexora.control.v1.ConfigSnapshot.cache:type_name -> nexora.control.v1.CacheConfig
+	25, // 21: nexora.control.v1.ConfigSnapshot.upstreams:type_name -> nexora.control.v1.Upstream
+	27, // 22: nexora.control.v1.ConfigSnapshot.filter:type_name -> nexora.control.v1.FilterConfig
+	28, // 23: nexora.control.v1.ConfigSnapshot.telemetry:type_name -> nexora.control.v1.TelemetryConfig
+	33, // 24: nexora.control.v1.ConfigSnapshot.policy_groups:type_name -> nexora.control.v1.PolicyGroup
+	35, // 25: nexora.control.v1.ConfigSnapshot.rewrite_sets:type_name -> nexora.control.v1.RewriteSet
 	4,  // 26: nexora.control.v1.ConfigSnapshot.resolution_mode:type_name -> nexora.control.v1.ResolutionMode
-	38, // 27: nexora.control.v1.ConfigSnapshot.recursion:type_name -> nexora.control.v1.RecursionConfig
-	39, // 28: nexora.control.v1.ConfigSnapshot.forward_zones:type_name -> nexora.control.v1.ForwardZone
-	42, // 29: nexora.control.v1.ConfigSnapshot.dnssec:type_name -> nexora.control.v1.DnssecConfig
-	45, // 30: nexora.control.v1.ConfigSnapshot.rpz_zones:type_name -> nexora.control.v1.RpzZone
-	55, // 31: nexora.control.v1.ConfigSnapshot.auth_zones:type_name -> nexora.control.v1.AuthZone
-	70, // 32: nexora.control.v1.ConfigSnapshot.mdns:type_name -> nexora.control.v1.MdnsConfig
-	71, // 33: nexora.control.v1.ConfigSnapshot.odoh:type_name -> nexora.control.v1.OdohConfig
+	39, // 27: nexora.control.v1.ConfigSnapshot.recursion:type_name -> nexora.control.v1.RecursionConfig
+	40, // 28: nexora.control.v1.ConfigSnapshot.forward_zones:type_name -> nexora.control.v1.ForwardZone
+	43, // 29: nexora.control.v1.ConfigSnapshot.dnssec:type_name -> nexora.control.v1.DnssecConfig
+	46, // 30: nexora.control.v1.ConfigSnapshot.rpz_zones:type_name -> nexora.control.v1.RpzZone
+	56, // 31: nexora.control.v1.ConfigSnapshot.auth_zones:type_name -> nexora.control.v1.AuthZone
+	71, // 32: nexora.control.v1.ConfigSnapshot.mdns:type_name -> nexora.control.v1.MdnsConfig
+	72, // 33: nexora.control.v1.ConfigSnapshot.odoh:type_name -> nexora.control.v1.OdohConfig
 	0,  // 34: nexora.control.v1.ResolverConfig.strategy:type_name -> nexora.control.v1.UpstreamStrategy
 	1,  // 35: nexora.control.v1.Upstream.protocol:type_name -> nexora.control.v1.UpstreamProtocol
-	25, // 36: nexora.control.v1.FilterConfig.blocklists:type_name -> nexora.control.v1.BlobRef
-	25, // 37: nexora.control.v1.FilterConfig.allowlists:type_name -> nexora.control.v1.BlobRef
+	26, // 36: nexora.control.v1.FilterConfig.blocklists:type_name -> nexora.control.v1.BlobRef
+	26, // 37: nexora.control.v1.FilterConfig.allowlists:type_name -> nexora.control.v1.BlobRef
 	2,  // 38: nexora.control.v1.FilterConfig.block_mode:type_name -> nexora.control.v1.BlockMode
-	64, // 39: nexora.control.v1.FilterConfig.blocklist_refs:type_name -> nexora.control.v1.FilterListRef
-	64, // 40: nexora.control.v1.FilterConfig.allowlist_refs:type_name -> nexora.control.v1.FilterListRef
-	30, // 41: nexora.control.v1.Stats.upstreams:type_name -> nexora.control.v1.UpstreamStatus
-	75, // 42: nexora.control.v1.Stats.export_dropped_total:type_name -> nexora.control.v1.Stats.ExportDroppedTotalEntry
-	48, // 43: nexora.control.v1.Stats.recursion:type_name -> nexora.control.v1.RecursionStats
-	50, // 44: nexora.control.v1.Stats.dnssec:type_name -> nexora.control.v1.DnssecStats
-	51, // 45: nexora.control.v1.Stats.rpz_zones:type_name -> nexora.control.v1.RpzZoneStatus
-	65, // 46: nexora.control.v1.Stats.filter_index:type_name -> nexora.control.v1.FilterIndexStats
-	76, // 47: nexora.control.v1.Stats.queries_by_rcode:type_name -> nexora.control.v1.Stats.QueriesByRcodeEntry
-	77, // 48: nexora.control.v1.Stats.queries_by_transport:type_name -> nexora.control.v1.Stats.QueriesByTransportEntry
-	78, // 49: nexora.control.v1.Stats.answers_by_route:type_name -> nexora.control.v1.Stats.AnswersByRouteEntry
-	79, // 50: nexora.control.v1.Stats.open_connections:type_name -> nexora.control.v1.Stats.OpenConnectionsEntry
-	80, // 51: nexora.control.v1.Stats.acl_refused:type_name -> nexora.control.v1.Stats.AclRefusedEntry
-	69, // 52: nexora.control.v1.Stats.recursor_cache:type_name -> nexora.control.v1.RecursorCacheStats
-	25, // 53: nexora.control.v1.PolicyGroup.blocklists:type_name -> nexora.control.v1.BlobRef
-	64, // 54: nexora.control.v1.PolicyGroup.blocklist_refs:type_name -> nexora.control.v1.FilterListRef
+	65, // 39: nexora.control.v1.FilterConfig.blocklist_refs:type_name -> nexora.control.v1.FilterListRef
+	65, // 40: nexora.control.v1.FilterConfig.allowlist_refs:type_name -> nexora.control.v1.FilterListRef
+	31, // 41: nexora.control.v1.Stats.upstreams:type_name -> nexora.control.v1.UpstreamStatus
+	76, // 42: nexora.control.v1.Stats.export_dropped_total:type_name -> nexora.control.v1.Stats.ExportDroppedTotalEntry
+	49, // 43: nexora.control.v1.Stats.recursion:type_name -> nexora.control.v1.RecursionStats
+	51, // 44: nexora.control.v1.Stats.dnssec:type_name -> nexora.control.v1.DnssecStats
+	52, // 45: nexora.control.v1.Stats.rpz_zones:type_name -> nexora.control.v1.RpzZoneStatus
+	66, // 46: nexora.control.v1.Stats.filter_index:type_name -> nexora.control.v1.FilterIndexStats
+	77, // 47: nexora.control.v1.Stats.queries_by_rcode:type_name -> nexora.control.v1.Stats.QueriesByRcodeEntry
+	78, // 48: nexora.control.v1.Stats.queries_by_transport:type_name -> nexora.control.v1.Stats.QueriesByTransportEntry
+	79, // 49: nexora.control.v1.Stats.answers_by_route:type_name -> nexora.control.v1.Stats.AnswersByRouteEntry
+	80, // 50: nexora.control.v1.Stats.open_connections:type_name -> nexora.control.v1.Stats.OpenConnectionsEntry
+	81, // 51: nexora.control.v1.Stats.acl_refused:type_name -> nexora.control.v1.Stats.AclRefusedEntry
+	70, // 52: nexora.control.v1.Stats.recursor_cache:type_name -> nexora.control.v1.RecursorCacheStats
+	26, // 53: nexora.control.v1.PolicyGroup.blocklists:type_name -> nexora.control.v1.BlobRef
+	65, // 54: nexora.control.v1.PolicyGroup.blocklist_refs:type_name -> nexora.control.v1.FilterListRef
 	3,  // 55: nexora.control.v1.RewriteRule.type:type_name -> nexora.control.v1.RewriteType
-	33, // 56: nexora.control.v1.RewriteSet.rules:type_name -> nexora.control.v1.RewriteRule
-	37, // 57: nexora.control.v1.RecursionConfig.root_hints:type_name -> nexora.control.v1.RootHint
-	40, // 58: nexora.control.v1.DnssecConfig.trust_anchors:type_name -> nexora.control.v1.TrustAnchor
-	41, // 59: nexora.control.v1.DnssecConfig.negative_trust_anchors:type_name -> nexora.control.v1.NegativeTrustAnchor
-	25, // 60: nexora.control.v1.RpzFileSource.blob:type_name -> nexora.control.v1.BlobRef
+	34, // 56: nexora.control.v1.RewriteSet.rules:type_name -> nexora.control.v1.RewriteRule
+	38, // 57: nexora.control.v1.RecursionConfig.root_hints:type_name -> nexora.control.v1.RootHint
+	41, // 58: nexora.control.v1.DnssecConfig.trust_anchors:type_name -> nexora.control.v1.TrustAnchor
+	42, // 59: nexora.control.v1.DnssecConfig.negative_trust_anchors:type_name -> nexora.control.v1.NegativeTrustAnchor
+	26, // 60: nexora.control.v1.RpzFileSource.blob:type_name -> nexora.control.v1.BlobRef
 	6,  // 61: nexora.control.v1.RpzTransferSource.tsig_algorithm:type_name -> nexora.control.v1.TsigAlgorithm
-	10, // 62: nexora.control.v1.RpzTransferSource.zonemd_verify:type_name -> nexora.control.v1.ZonemdVerify
-	43, // 63: nexora.control.v1.RpzZone.file:type_name -> nexora.control.v1.RpzFileSource
-	44, // 64: nexora.control.v1.RpzZone.transfer:type_name -> nexora.control.v1.RpzTransferSource
+	11, // 62: nexora.control.v1.RpzTransferSource.zonemd_verify:type_name -> nexora.control.v1.ZonemdVerify
+	44, // 63: nexora.control.v1.RpzZone.file:type_name -> nexora.control.v1.RpzFileSource
+	45, // 64: nexora.control.v1.RpzZone.transfer:type_name -> nexora.control.v1.RpzTransferSource
 	5,  // 65: nexora.control.v1.RpzZone.policy_override:type_name -> nexora.control.v1.RpzPolicyOverride
 	6,  // 66: nexora.control.v1.RpzTsigKey.algorithm:type_name -> nexora.control.v1.TsigAlgorithm
-	46, // 67: nexora.control.v1.RpzTsigKeys.keys:type_name -> nexora.control.v1.RpzTsigKey
+	47, // 67: nexora.control.v1.RpzTsigKeys.keys:type_name -> nexora.control.v1.RpzTsigKey
 	7,  // 68: nexora.control.v1.TrustAnchorStatus.state:type_name -> nexora.control.v1.TrustAnchorState
-	49, // 69: nexora.control.v1.DnssecStats.trust_anchors:type_name -> nexora.control.v1.TrustAnchorStatus
-	11, // 70: nexora.control.v1.RpzZoneStatus.zonemd:type_name -> nexora.control.v1.ZonemdStatus
-	25, // 71: nexora.control.v1.ZoneDelta.blob:type_name -> nexora.control.v1.BlobRef
+	50, // 69: nexora.control.v1.DnssecStats.trust_anchors:type_name -> nexora.control.v1.TrustAnchorStatus
+	12, // 70: nexora.control.v1.RpzZoneStatus.zonemd:type_name -> nexora.control.v1.ZonemdStatus
+	26, // 71: nexora.control.v1.ZoneDelta.blob:type_name -> nexora.control.v1.BlobRef
 	8,  // 72: nexora.control.v1.AuthZone.kind:type_name -> nexora.control.v1.AuthZoneKind
-	25, // 73: nexora.control.v1.AuthZone.image:type_name -> nexora.control.v1.BlobRef
-	52, // 74: nexora.control.v1.AuthZone.deltas:type_name -> nexora.control.v1.ZoneDelta
-	53, // 75: nexora.control.v1.AuthZone.transfer:type_name -> nexora.control.v1.TransferPolicy
-	54, // 76: nexora.control.v1.AuthZone.notify:type_name -> nexora.control.v1.NotifyTarget
-	6,  // 77: nexora.control.v1.TsigSecret.algorithm:type_name -> nexora.control.v1.TsigAlgorithm
-	56, // 78: nexora.control.v1.KeyMaterial.tsig_keys:type_name -> nexora.control.v1.TsigSecret
-	12, // 79: nexora.control.v1.CertificateRequest.reason:type_name -> nexora.control.v1.CertificateRequest.Reason
-	12, // 80: nexora.control.v1.RenewCertificate.reason:type_name -> nexora.control.v1.CertificateRequest.Reason
-	25, // 81: nexora.control.v1.FilterListRef.blob:type_name -> nexora.control.v1.BlobRef
-	81, // 82: nexora.control.v1.FilterIndexStats.blocked_by_category:type_name -> nexora.control.v1.FilterIndexStats.BlockedByCategoryEntry
-	9,  // 83: nexora.control.v1.LogRequest.min_level:type_name -> nexora.control.v1.LogLevel
-	9,  // 84: nexora.control.v1.LogLine.level:type_name -> nexora.control.v1.LogLevel
-	67, // 85: nexora.control.v1.LogBatch.lines:type_name -> nexora.control.v1.LogLine
-	72, // 86: nexora.control.v1.OdohConfig.proxy_targets:type_name -> nexora.control.v1.OdohProxyTarget
-	74, // 87: nexora.control.v1.OdohKeys.keys:type_name -> nexora.control.v1.OdohKey
-	13, // 88: nexora.control.v1.EngineControl.Enroll:input_type -> nexora.control.v1.EnrollRequest
-	15, // 89: nexora.control.v1.EngineControl.Connect:input_type -> nexora.control.v1.EngineMessage
-	28, // 90: nexora.control.v1.EngineControl.GetBlob:input_type -> nexora.control.v1.GetBlobRequest
-	14, // 91: nexora.control.v1.EngineControl.Enroll:output_type -> nexora.control.v1.EnrollResponse
-	19, // 92: nexora.control.v1.EngineControl.Connect:output_type -> nexora.control.v1.ServerMessage
-	29, // 93: nexora.control.v1.EngineControl.GetBlob:output_type -> nexora.control.v1.BlobChunk
-	91, // [91:94] is the sub-list for method output_type
-	88, // [88:91] is the sub-list for method input_type
-	88, // [88:88] is the sub-list for extension type_name
-	88, // [88:88] is the sub-list for extension extendee
-	0,  // [0:88] is the sub-list for field type_name
+	26, // 73: nexora.control.v1.AuthZone.image:type_name -> nexora.control.v1.BlobRef
+	53, // 74: nexora.control.v1.AuthZone.deltas:type_name -> nexora.control.v1.ZoneDelta
+	54, // 75: nexora.control.v1.AuthZone.transfer:type_name -> nexora.control.v1.TransferPolicy
+	55, // 76: nexora.control.v1.AuthZone.notify:type_name -> nexora.control.v1.NotifyTarget
+	9,  // 77: nexora.control.v1.AuthZone.state:type_name -> nexora.control.v1.AuthViewState
+	6,  // 78: nexora.control.v1.TsigSecret.algorithm:type_name -> nexora.control.v1.TsigAlgorithm
+	57, // 79: nexora.control.v1.KeyMaterial.tsig_keys:type_name -> nexora.control.v1.TsigSecret
+	13, // 80: nexora.control.v1.CertificateRequest.reason:type_name -> nexora.control.v1.CertificateRequest.Reason
+	13, // 81: nexora.control.v1.RenewCertificate.reason:type_name -> nexora.control.v1.CertificateRequest.Reason
+	26, // 82: nexora.control.v1.FilterListRef.blob:type_name -> nexora.control.v1.BlobRef
+	82, // 83: nexora.control.v1.FilterIndexStats.blocked_by_category:type_name -> nexora.control.v1.FilterIndexStats.BlockedByCategoryEntry
+	10, // 84: nexora.control.v1.LogRequest.min_level:type_name -> nexora.control.v1.LogLevel
+	10, // 85: nexora.control.v1.LogLine.level:type_name -> nexora.control.v1.LogLevel
+	68, // 86: nexora.control.v1.LogBatch.lines:type_name -> nexora.control.v1.LogLine
+	73, // 87: nexora.control.v1.OdohConfig.proxy_targets:type_name -> nexora.control.v1.OdohProxyTarget
+	75, // 88: nexora.control.v1.OdohKeys.keys:type_name -> nexora.control.v1.OdohKey
+	14, // 89: nexora.control.v1.EngineControl.Enroll:input_type -> nexora.control.v1.EnrollRequest
+	16, // 90: nexora.control.v1.EngineControl.Connect:input_type -> nexora.control.v1.EngineMessage
+	29, // 91: nexora.control.v1.EngineControl.GetBlob:input_type -> nexora.control.v1.GetBlobRequest
+	15, // 92: nexora.control.v1.EngineControl.Enroll:output_type -> nexora.control.v1.EnrollResponse
+	20, // 93: nexora.control.v1.EngineControl.Connect:output_type -> nexora.control.v1.ServerMessage
+	30, // 94: nexora.control.v1.EngineControl.GetBlob:output_type -> nexora.control.v1.BlobChunk
+	92, // [92:95] is the sub-list for method output_type
+	89, // [89:92] is the sub-list for method input_type
+	89, // [89:89] is the sub-list for extension type_name
+	89, // [89:89] is the sub-list for extension extendee
+	0,  // [0:89] is the sub-list for field type_name
 }
 
 func init() { file_nexora_control_v1_control_proto_init() }
@@ -6367,7 +6582,7 @@ func file_nexora_control_v1_control_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nexora_control_v1_control_proto_rawDesc), len(file_nexora_control_v1_control_proto_rawDesc)),
-			NumEnums:      13,
+			NumEnums:      14,
 			NumMessages:   69,
 			NumExtensions: 0,
 			NumServices:   1,
