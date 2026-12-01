@@ -83,7 +83,7 @@ func TestCollectorExportsCategoryStaleness(t *testing.T) {
 	if _, err := catalog.Sync(ctx, st, snapshot.BuildConfig{}, cat, catalog.Raw()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.Pool.Exec(ctx, "update filter_categories set enabled = true where key = 'gambling'"); err != nil {
+	if _, err := st.Pool.Exec(ctx, "update filter_categories set mode = 'everyone' where key = 'gambling'"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.Pool.Exec(ctx, "update filter_lists set last_error = 'boom' where source_key = 'hagezi-gambling'"); err != nil {

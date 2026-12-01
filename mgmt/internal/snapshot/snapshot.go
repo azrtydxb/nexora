@@ -400,8 +400,9 @@ func buildPolicy(ctx context.Context, tx pgx.Tx, snap *controlv1.ConfigSnapshot,
 		return fmt.Errorf("global safe search: %w", err)
 	}
 	rows, err := tx.Query(ctx, `select f.id, f.name, b.sha256, b.size, coalesce(f.category_key, ''),
-			coalesce(f.catalog_position, 0), f.enabled, f.managed_by_catalog
-		from filter_lists f join blobs b on b.sha256 = f.current_blob_sha256 where f.kind = 'block'
+			coalesce(f.catalog_position, 0), f.enabled, f.managed_by_catalog, coalesce(c.mode, 'off')
+		from filter_lists f join blobs b on b.sha256 = f.current_blob_sha256
+		left join filter_categories c on c.key = f.category_key where f.kind = 'block'
 		order by f.managed_by_catalog desc, f.catalog_position, f.name`)
 	if err != nil {
 		return fmt.Errorf("policy blocklists: %w", err)
@@ -413,7 +414,7 @@ func buildPolicy(ctx context.Context, tx pgx.Tx, snap *controlv1.ConfigSnapshot,
 		var size int64
 		var pos int32
 		l := PolicyList{Ref: &controlv1.BlobRef{}}
-		if err := rows.Scan(&l.ID, &l.Ref.Name, &l.Ref.Sha256, &size, &l.CategoryKey, &pos, &l.Enabled, &l.Managed); err != nil {
+		if err := rows.Scan(&l.ID, &l.Ref.Name, &l.Ref.Sha256, &size, &l.CategoryKey, &pos, &l.Enabled, &l.Managed, &l.CategoryMode); err != nil {
 			return fmt.Errorf("policy blocklists: %w", err)
 		}
 		l.Ref.Size, l.Position = uint64(size), uint32(pos)
@@ -477,7 +478,7 @@ func buildUpstreams(ctx context.Context, tx pgx.Tx, snap *controlv1.ConfigSnapsh
 }
 
 // buildFilterLists adds the enabled lists of the global filter with their identity: catalog lists
-// only while their category is enabled (in catalog order), then custom lists by name. Each blob
+// only while their category is in mode everyone (in catalog order), then custom lists by name. Each blob
 // goes to the M1 BlobRef fields too, so engines without FilterListRef keep filtering.
 func buildFilterLists(ctx context.Context, tx pgx.Tx, snap *controlv1.ConfigSnapshot, groupID uuid.UUID) error {
 	rows, err := tx.Query(ctx, `select f.id::text, f.name, f.kind, f.current_blob_sha256, b.size, coalesce(f.category_key, ''),
@@ -487,7 +488,7 @@ func buildFilterLists(ctx context.Context, tx pgx.Tx, snap *controlv1.ConfigSnap
 		left join filter_categories c on c.key = f.category_key
 		where f.enabled and f.current_blob_sha256 is not null
 			and (f.engine_group_id is null or f.engine_group_id = $1)
-			and (not f.managed_by_catalog or c.enabled)
+			and (not f.managed_by_catalog or c.mode = 'everyone')
 		order by f.managed_by_catalog desc, f.catalog_position, f.name`, groupID)
 	if err != nil {
 		return fmt.Errorf("filter lists: %w", err)

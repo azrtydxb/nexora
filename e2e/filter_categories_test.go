@@ -101,6 +101,10 @@ func TestFilterCategories(t *testing.T) {
 	}
 	s.api.RefreshCategory("ads-tracking")
 	s.api.Must(http.MethodPost, "/policy-groups", map[string]any{"name": "kids", "cidrs": []string{"127.0.0.2/32"}, "category_keys": []string{"gambling"}}, nil, http.StatusCreated)
+	// Groups only: gambling is in effect for the group that selects it and for nobody else.
+	if code, reason := s.api.SetFilterCategoryMode("gambling", "groups", nil, false); code != http.StatusOK {
+		t.Fatalf("gambling -> groups only: %d %s", code, reason)
+	}
 	s.api.RefreshCategory("gambling")
 	waitLatestApplied(t, s.api, s.node)
 

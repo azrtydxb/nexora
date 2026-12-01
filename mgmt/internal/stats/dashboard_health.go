@@ -149,11 +149,11 @@ func severityRank(s string) int {
 	return 1
 }
 
-// staleCategories returns the enabled categories with an enabled source that failed its last refresh,
+// staleCategories returns the categories that are on (mode groups or everyone) with an enabled source that failed its last refresh,
 // never refreshed, or is older than two refresh intervals (the rule of nexora_mgmt_filter_category_stale).
 func staleCategories(ctx context.Context, q store.PolicyQuerier) ([]string, error) {
 	rows, err := q.Query(ctx, `select c.key from filter_categories c join filter_lists f on f.category_key = c.key
-		where c.enabled and f.enabled and (f.last_error <> '' or f.last_success_at is null
+		where c.mode <> 'off' and f.enabled and (f.last_error <> '' or f.last_success_at is null
 			or f.last_success_at < now() - 2 * f.refresh_interval_seconds * interval '1 second')
 		group by c.key order by c.key`)
 	if err != nil {

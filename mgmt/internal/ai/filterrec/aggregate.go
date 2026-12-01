@@ -269,7 +269,7 @@ func disabledHits(ctx context.Context, st *store.Store, cat *catalog.Catalog, gi
 	enabled := map[string]bool{}
 	var keys []string
 	for _, c := range cats {
-		enabled[c.Key] = c.Enabled
+		enabled[c.Key] = c.Mode == store.CategoryEveryone
 		keys = append(keys, c.Key)
 	}
 	if cat != nil {

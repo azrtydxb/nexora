@@ -221,7 +221,7 @@ func configContext(ctx context.Context, st *store.Store, categoryNames map[strin
 	}
 	catsOut := make([]map[string]any, len(cats))
 	for i, c := range cats {
-		catsOut[i] = map[string]any{"key": c.Key, "name": categoryNames[c.Key], "enabled": c.Enabled, "revision": c.Revision}
+		catsOut[i] = map[string]any{"key": c.Key, "name": categoryNames[c.Key], "enabled": c.Mode == store.CategoryEveryone, "mode": c.Mode, "revision": c.Revision}
 	}
 	ss, err := store.GetGlobalSafeSearch(ctx, st.Pool)
 	if err != nil {

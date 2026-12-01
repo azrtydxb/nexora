@@ -179,12 +179,12 @@ func (c collector) collectMgmt(ctx context.Context, ch chan<- prometheus.Metric)
 	return store.MapError(rows.Err())
 }
 
-// collectCategories exports one staleness sample per catalog category; a disabled category is never
+// collectCategories exports one staleness sample per catalog category; a category that is off is never
 // stale, and an enabled source that never refreshed counts as stale.
 func (c collector) collectCategories(ctx context.Context, ch chan<- prometheus.Metric) error {
-	rows, err := c.st.Pool.Query(ctx, `select c.key, c.enabled and coalesce(bool_or(f.enabled and (f.last_error <> ''
+	rows, err := c.st.Pool.Query(ctx, `select c.key, c.mode <> 'off' and coalesce(bool_or(f.enabled and (f.last_error <> ''
 			or f.last_success_at is null or f.last_success_at < now() - 2 * f.refresh_interval_seconds * interval '1 second')), false)
-		from filter_categories c left join filter_lists f on f.category_key = c.key group by c.key, c.enabled`)
+		from filter_categories c left join filter_lists f on f.category_key = c.key group by c.key, c.mode`)
 	if err != nil {
 		return store.MapError(err)
 	}

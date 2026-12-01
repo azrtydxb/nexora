@@ -262,6 +262,9 @@ export function PoliciesPage() {
           group={editing === "new" ? null : editing}
           lists={lists.data}
           categories={categories.data}
+          selectedElsewhere={
+            new Set(rows.flatMap((g) => g.category_keys ?? []))
+          }
           onClose={() => setEditing(null)}
         />
       )}
@@ -462,11 +465,13 @@ function PolicyGroupDialog({
   group,
   lists,
   categories,
+  selectedElsewhere,
   onClose,
 }: {
   group: PolicyGroup | null;
   lists: Schemas["FilterList"][] | undefined;
   categories: Category[] | undefined;
+  selectedElsewhere: Set<string>;
   onClose: () => void;
 }) {
   const [form, setForm] = useState<GroupForm>(() => toGroupForm(group));
@@ -492,6 +497,7 @@ function PolicyGroupDialog({
       categories,
       form.categoryKeys,
       group?.category_keys ?? [],
+      selectedElsewhere,
     );
     if (pending.length > 0) {
       setNotices(pending);
@@ -685,8 +691,8 @@ function PolicyGroupDialog({
               </div>
             )}
             <p className="text-muted-foreground text-xs">
-              Blocks the category's enabled sources for this group, whether or
-              not the category is on globally.
+              Blocks the category's enabled sources for this group while the
+              category is set to Groups only or Everyone; Off blocks for nobody.
             </p>
           </fieldset>
           <div className="grid gap-1.5">
@@ -767,16 +773,24 @@ function PolicyGroupDialog({
 }
 
 /**
- * The enabled sources of newly selected categories that are not free for commercial use: the group
- * puts them in effect for its clients, so saving needs acknowledge_license.
+ * The enabled sources of newly selected categories that are not free for commercial use and that
+ * the group brings into effect (the category is Groups only and no group selects it yet), so saving
+ * needs acknowledge_license. A category that is Off or already in effect needs none now.
  */
 function groupLicenseNotices(
   categories: Category[] | undefined,
   selected: string[],
   before: string[],
+  selectedElsewhere: Set<string>,
 ): LicenseNotice[] {
   return (categories ?? [])
-    .filter((c) => selected.includes(c.key) && !before.includes(c.key))
+    .filter(
+      (c) =>
+        selected.includes(c.key) &&
+        !before.includes(c.key) &&
+        c.mode === "groups" &&
+        !selectedElsewhere.has(c.key),
+    )
     .flatMap((c) => c.sources.filter((s) => s.enabled && !s.commercial_use))
     .map((s) => ({ key: s.key, name: s.name, notice: s.notice }));
 }

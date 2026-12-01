@@ -1,13 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { ChevronRight, ExternalLink } from "lucide-react";
 
 import { type Schemas } from "@/api/client";
 import {
+  CATEGORY_MODES,
   licenseNoticesFromError,
   needsAcknowledgement,
   useFilterCategories,
   useUpdateFilterCategory,
+  type CategoryMode,
   type LicenseNotice,
 } from "@/api/filterCategories";
 import { useCan } from "@/auth/AuthProvider";
@@ -132,7 +134,7 @@ export function FilterCategoriesPage() {
       { key, body },
       {
         onError: (err) => {
-          // The server has the final word (a policy group may select the category): its refusal
+          // The server has the final word (the catalog may have changed since the page loaded): its refusal
           // opens the same notice instead of an error.
           const notices = licenseNoticesFromError(err, categories.data);
           if (notices && !body.acknowledge_license) {
@@ -157,7 +159,7 @@ export function FilterCategoriesPage() {
     <>
       <PageHeader
         title="Filter categories"
-        description="Curated block lists by category. Sources, licenses and attribution ship with Nexora and cannot be edited; turn categories and individual sources on or off."
+        description="Curated block lists by category. Sources, licenses and attribution ship with Nexora and cannot be edited; set each category to Off, Groups only or Everyone, and turn individual sources on or off."
       />
       <ErrorAlert
         error={categories.error}
@@ -280,7 +282,7 @@ function CategoryCard({
       className="scroll-mt-4 overflow-hidden"
     >
       <div className="flex flex-wrap items-center gap-2 px-4 py-3">
-        {/* Accordion pattern: the heading wraps the disclosure button, the switch stays outside it. */}
+        {/* Accordion pattern: the heading wraps the disclosure button, the mode control stays outside it. */}
         <h2 className="min-w-0 flex-1 basis-64">
           <button
             type="button"
@@ -335,15 +337,13 @@ function CategoryCard({
             Non-commercial
           </Badge>
         )}
-        <HelpTip id="category-toggle" label="Category switch" />
-        <Switch
-          aria-label={`Enable ${c.name}`}
-          data-help="category-toggle"
-          checked={c.enabled}
+        <HelpTip id="category-mode" label="Category mode" />
+        <ModeControl
+          category={c}
           disabled={disabled}
-          onCheckedChange={(v) =>
+          onChange={(mode) =>
             onChange({
-              enabled: v,
+              mode,
               revision: c.revision,
               acknowledge_license: false,
             })
@@ -376,7 +376,7 @@ function CategoryCard({
                   disabled={disabled}
                   onToggle={(v) =>
                     onChange({
-                      enabled: c.enabled,
+                      mode: c.mode,
                       revision: c.revision,
                       acknowledge_license: false,
                       sources: [{ key: s.key, enabled: v }],
@@ -389,6 +389,73 @@ function CategoryCard({
         )}
       </div>
     </Card>
+  );
+}
+
+/**
+ * Off / Groups only / Everyone as a radio group: arrow keys move the choice, Tab enters and leaves
+ * the group once. It sits in the collapsed row, so a category can be changed without opening it.
+ */
+function ModeControl({
+  category: c,
+  disabled,
+  onChange,
+}: {
+  category: Category;
+  disabled: boolean;
+  onChange: (mode: CategoryMode) => void;
+}) {
+  const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  function move(from: number, step: number) {
+    const next = (from + step + CATEGORY_MODES.length) % CATEGORY_MODES.length;
+    refs.current[next]?.focus();
+    onChange(CATEGORY_MODES[next].mode);
+  }
+  return (
+    <div
+      role="radiogroup"
+      aria-label={`Mode of ${c.name}`}
+      data-testid={`category-mode-${c.key}`}
+      data-help="category-mode"
+      className="bg-muted inline-flex rounded-md p-0.5"
+    >
+      {CATEGORY_MODES.map(({ mode, label }, i) => {
+        const checked = c.mode === mode;
+        return (
+          <button
+            key={mode}
+            ref={(el) => {
+              refs.current[i] = el;
+            }}
+            type="button"
+            role="radio"
+            aria-checked={checked}
+            aria-label={`${label} for ${c.name}`}
+            data-testid={`category-mode-${c.key}-${mode}`}
+            tabIndex={checked ? 0 : -1}
+            disabled={disabled}
+            onClick={() => !checked && onChange(mode)}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+                e.preventDefault();
+                move(i, 1);
+              } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+                e.preventDefault();
+                move(i, -1);
+              }
+            }}
+            className={cn(
+              "focus-visible:ring-ring rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50",
+              checked
+                ? "bg-background text-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {label}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 

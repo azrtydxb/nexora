@@ -401,12 +401,22 @@ components:
         stale: { type: boolean }
     FilterCategory:
       type: object
-      required: [key, name, description, enabled, stale, revision, sources]
+      required:
+        [key, name, description, mode, enabled, stale, revision, sources]
       properties:
         key: { type: string }
         name: { type: string }
         description: { type: string }
-        enabled: { type: boolean }
+        mode:
+          type: string
+          enum: [off, groups, everyone]
+          description: |
+            off: in effect for nobody (policy groups keep their selection of the category).
+            groups: in effect only for the policy groups that select it.
+            everyone: in effect for ungrouped clients and for the policy groups that select it.
+        enabled:
+          type: boolean
+          description: "compatibility alias, true exactly when mode is everyone"
         stale:
           {
             type: boolean,
@@ -421,9 +431,17 @@ components:
     FilterCategoryUpdate:
       type: object
       additionalProperties: false
-      required: [enabled, revision]
+      required: [revision]
+      description: |
+        Send mode, or the compatibility flag enabled (true means everyone, false means off).
+        When both are sent, mode wins. One of them is required.
       properties:
-        enabled: { type: boolean }
+        mode:
+          type: string
+          enum: [off, groups, everyone]
+        enabled:
+          type: boolean
+          description: "compatibility: true is mode everyone, false is mode off; ignored when mode is sent"
         revision: { type: integer, format: int64 }
         acknowledge_license: { type: boolean, default: false }
         sources:

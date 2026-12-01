@@ -2,6 +2,7 @@ package snapshot_test
 
 import (
 	"net/netip"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -75,4 +76,41 @@ func equal(a, b []string) bool {
 		}
 	}
 	return true
+}
+
+// A group blocks the enabled catalog lists of its categories while the category is in mode groups or
+// everyone, never while it is off; the selection stays, and an individually disabled source stays out
+// when the category returns (#69).
+func TestBuildPolicySectionCategoryModes(t *testing.T) {
+	ref := func(n string) *controlv1.BlobRef { return &controlv1.BlobRef{Sha256: n, Size: 1, Name: n} }
+	on, off, srcOff, custom := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	lists := func(mode string) []snapshot.PolicyList {
+		return []snapshot.PolicyList{
+			{ID: on, Ref: ref("on"), CategoryKey: "gambling", Position: 1, Enabled: true, Managed: true, CategoryMode: mode},
+			{ID: srcOff, Ref: ref("srcoff"), CategoryKey: "gambling", Position: 2, Enabled: false, Managed: true, CategoryMode: mode},
+			{ID: off, Ref: ref("other"), CategoryKey: "adult", Position: 3, Enabled: true, Managed: true, CategoryMode: store.CategoryOff},
+			{ID: custom, Ref: ref("custom"), Position: snapshot.CustomListPosition},
+		}
+	}
+	g := store.PolicyGroup{ID: uuid.New(), Name: "g", CategoryKeys: []string{"gambling", "adult"}, FilterListIDs: []uuid.UUID{custom, off}}
+	g.Allowlist = []string{"ok.casino.test"}
+	sec := snapshot.BuildPolicySection([]store.PolicyGroup{g}, lists(store.CategoryEveryone), nil, store.SafeSearch{})
+	if pg := sec.Groups[0]; len(pg.BlocklistRefs) == 0 || !slices.Equal(pg.Allowlist, g.Allowlist) {
+		t.Fatalf("the group's inline allowlist must ride with its category lists: %v", pg)
+	}
+	names := func(mode string) []string {
+		var out []string
+		for _, r := range snapshot.BuildPolicySection([]store.PolicyGroup{g}, lists(mode), nil, store.SafeSearch{}).Groups[0].BlocklistRefs {
+			out = append(out, r.Blob.Name)
+		}
+		return out
+	}
+	if got, want := names(store.CategoryOff), []string{"custom"}; !slices.Equal(got, want) {
+		t.Fatalf("category off: group lists = %v, want %v (catalog lists absent, own list kept)", got, want)
+	}
+	for _, mode := range []string{store.CategoryGroups, store.CategoryEveryone} {
+		if got, want := names(mode), []string{"on", "custom"}; !slices.Equal(got, want) {
+			t.Fatalf("category %s: group lists = %v, want %v (only the enabled source returns)", mode, got, want)
+		}
+	}
 }
