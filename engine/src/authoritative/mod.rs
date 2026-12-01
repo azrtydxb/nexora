@@ -15,6 +15,7 @@ pub mod nzf;
 pub mod set;
 pub mod state;
 pub mod update;
+pub mod viewmatch;
 pub mod writer;
 pub mod xfr;
 pub mod zone;
