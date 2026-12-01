@@ -64,7 +64,7 @@ func (s labelSelector) matches(labels map[string]string) bool {
 //     loadBalancerIPs enabled) selects every engine node;
 //   - the Service's L2 announcement lease exists and is held by a node that such
 //     a policy selects.
-func (r *FleetReader) checkL2Announcers(ctx context.Context, nodeLabels map[string]map[string]string) error {
+func (r *FleetReader) checkL2Announcers(ctx context.Context, nodeLabels map[string]map[string]string, topology Topology) error {
 	var services struct {
 		Items []struct {
 			Metadata kubeMetadata
@@ -107,7 +107,7 @@ func (r *FleetReader) checkL2Announcers(ctx context.Context, nodeLabels map[stri
 	if err := json.Unmarshal(data, &policies); err != nil {
 		return err
 	}
-	for _, pair := range KWPairTopology() {
+	for _, pair := range topology.VIPs() {
 		found := -1
 		for i, s := range annotated.Items {
 			if s.Metadata.Annotations["lbipam.cilium.io/ips"] == pair.Address {

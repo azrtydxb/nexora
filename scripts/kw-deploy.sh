@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
-# Upgrade the existing kw release through the guarded four-engine workflow.
-# Builds committed images, then holds one non-expiring lock and DNS monitor over
-# supporting resources, serial Helm stages and bootstrap. Failures retain the
-# lock for diagnosis; sampled DNS success is not a zero-loss guarantee.
+# Upgrade the existing kw release. The default topology is two engines, one per DNS VIP, from
+# values-kw.yaml alone. --paired keeps the guarded four-engine workflow (values-kw.yaml plus the
+# values-pairs.yaml overlay). Both build committed images, then hold one non-expiring lock and DNS
+# monitor over supporting resources, the release change and bootstrap. Failures retain the lock
+# for diagnosis. A failed two-engine release is rolled back to the revision deployed before it.
+# Sampled DNS success is not a zero-loss guarantee.
 # Fresh installation and legacy kubectl-to-Helm adoption are intentionally refused:
 # they require a separate bootstrap workflow without an existing healthy fleet.
-#   scripts/kw-deploy.sh [--tag TAG] [--skip-build]
+#   scripts/kw-deploy.sh [--paired] [--tag TAG] [--skip-build]
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 ctx="${NEXORA_KW_CONTEXT:-kw}"
 ns=nexora
 tag=""
 build=1
+topology=two-engine
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--tag)
@@ -22,8 +25,12 @@ while [ $# -gt 0 ]; do
 		build=0
 		shift
 		;;
+	--paired)
+		topology=paired
+		shift
+		;;
 	*)
-		echo "usage: $0 [--tag TAG] [--skip-build]" >&2
+		echo "usage: $0 [--paired] [--tag TAG] [--skip-build]" >&2
 		exit 2
 		;;
 	esac
@@ -79,9 +86,16 @@ fi
 if [ "$phase" = outer ]; then
 	NEXORA_DEV_CONTEXT="$ctx" NEXORA_DEV_NAMESPACE=nexora-dev NEXORA_DEV_DEPLOY=toolbox \
 		"$root/scripts/dev-exec.sh" "go build -o '$probe' ./deploy/kwrollout/cmd/kw-rollout"
+	topology_flag=(--topology "$topology")
 	(cd "$root" && go run ./deploy/kwrollout/cmd/kw-rollout deploy --context "$ctx" --root "$root" --tag "$tag" \
-		--api "${NEXORA_KW_API_URL:-https://nexora.kw.watteel.lab}" --probe-helper "$probe")
+		--api "${NEXORA_KW_API_URL:-https://nexora.kw.watteel.lab}" --probe-helper "$probe" "${topology_flag[@]}")
 	exit 0
+fi
+
+# Chart values of the selected topology. The two-engine release is values-kw.yaml alone.
+values=(-f "$kw/values-kw.yaml")
+if [ "$topology" = paired ]; then
+	values+=(-f "$kw/values-pairs.yaml")
 fi
 
 # Internal support phase: every production command checks the parent's owner.
@@ -137,7 +151,7 @@ k rollout status deployment/nexora-bind --timeout=5m
 
 # Verify the existing DoT/DoH/DoQ certificate. Certificate/key rotation is a
 # separate operation, not an implicit side effect of this availability migration.
-dns_ips=$(helm --kube-context "$ctx" template nexora "$root/deploy/helm/nexora" -n "$ns" -f "$kw/values-kw.yaml" -f "$kw/values-pairs.yaml" \
+dns_ips=$(helm --kube-context "$ctx" template nexora "$root/deploy/helm/nexora" -n "$ns" "${values[@]}" \
 	--api-versions monitoring.coreos.com/v1 --api-versions postgresql.cnpg.io/v1 |
 	awk '/^kind: Service$/ {svc = 1} /^---/ {svc = 0; eng = 0} svc && /nexora.io\/engine-group:/ {eng = 1} svc && eng && /loadBalancerIP:/ {print $2; eng = 0}' |
 	sort -u | paste -sd, -)
@@ -161,5 +175,6 @@ done
 guard
 kubectl --context "$ctx" label node worker-24 worker-25 nexora.io/engine-group-
 
-# No Helm mutation here: the parent performs each verified stage serially.
-# No automatic resource adoption/deletion is safe during an availability migration.
+# No Helm mutation here: the parent performs each verified stage serially (paired) or the single
+# guarded two-engine upgrade under the same lock. No automatic resource adoption/deletion is safe
+# during an availability migration.

@@ -69,6 +69,14 @@ func run(ctx context.Context, pairs []Pair, s steps) error {
 	if err := validatePairs(pairs); err != nil {
 		return err
 	}
+	return monitored(ctx, s, func(ctx context.Context) error { return runStages(ctx, pairs, s) })
+}
+
+// monitored is the shared guard for every kw rollout: one retained lock, a complete
+// baseline DNS round before any mutation, a DNS monitor that runs for the whole body,
+// then a complete final round, an ownership check and unlock. Any failure keeps the
+// lock. The body's context is cancelled as soon as the monitor observes a loss.
+func monitored(ctx context.Context, s steps, body func(context.Context) error) error {
 	if s.checkDNS == nil || s.monitorInterval <= 0 {
 		return fmt.Errorf("configured DNS monitoring is required")
 	}
@@ -119,7 +127,7 @@ func run(ctx context.Context, pairs []Pair, s steps) error {
 			}
 		}
 	}()
-	err := runStages(rolloutCtx, pairs, s)
+	err := body(rolloutCtx)
 	close(stopRequested)
 	if err != nil {
 		stopMonitor()

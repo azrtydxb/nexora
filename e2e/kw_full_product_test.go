@@ -3,6 +3,7 @@ package e2e
 import (
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -72,10 +73,15 @@ func TestKwFullProduct(t *testing.T) {
 	}
 
 	t.Run("topology", func(t *testing.T) {
-		if env.engines != 4 {
-			t.Fatalf("paired kw acceptance requires four engines, got %d", env.engines)
+		if env.engines != 2 && env.engines != 4 {
+			t.Fatalf("kw acceptance requires two (default) or four (paired) engines, got %d", env.engines)
 		}
-		expectedNames := map[string]bool{"master-12": true, "master-13": true, "c-master-11": true, "d-master-11": true}
+		expectedNames := map[string]bool{}
+		for _, nodes := range kwVIPNodes(env.engines) {
+			for node := range nodes {
+				expectedNames[node] = true
+			}
+		}
 		perNode := map[string]int{}
 		for _, e := range engines {
 			if !expectedNames[e.NodeName] {
@@ -91,8 +97,9 @@ func TestKwFullProduct(t *testing.T) {
 				t.Errorf("node %s has %d engine records; a restarted pod enrolled again", node, n)
 			}
 		}
-		// The approved fleet has four records, not one per Kubernetes node.
-		// Bootstrap must not prune c/d just because their names have prefixes.
+		// The scheduled fleet has one record per engine pod (two by default, four paired),
+		// not one per Kubernetes node. Bootstrap must not prune a retired engine's record
+		// out of the connected count either: only scheduled engines may be connected.
 		if len(connectedIDs) != env.engines || len(engines) != env.engines {
 			t.Fatalf("%d engine records, %d connected, want %d (the scheduled engine pods)", len(engines), len(connectedIDs), env.engines)
 		}
@@ -115,10 +122,8 @@ func TestKwFullProduct(t *testing.T) {
 			if len(ids) < 1 || len(ids) > 2 {
 				t.Fatalf("%s was answered by engines %v, want only its two-member pair", addr, ids)
 			}
-			allowed := map[string]bool{"master-12": true, "c-master-11": true}
-			if addr == env.secondDNSAddr {
-				allowed = map[string]bool{"master-13": true, "d-master-11": true}
-			}
+			host, _, _ := net.SplitHostPort(addr)
+			allowed := kwVIPNodes(env.engines)[host]
 			for id := range ids {
 				engine, ok := connectedIDs[id]
 				if !ok || !allowed[engine.NodeName] {
@@ -238,4 +243,20 @@ func TestKwFullProduct(t *testing.T) {
 			t.Fatalf("PrometheusRule not loaded: %v", err)
 		}
 	})
+}
+
+// kwVIPNodes lists the engine nodes allowed to answer each kw VIP for the scheduled topology:
+// the default two-engine layout (master-12 for .136, master-13 for .139), or the paired layout,
+// which adds each pair's second member on master-11.
+func kwVIPNodes(engines int) map[string]map[string]bool {
+	if engines == 4 {
+		return map[string]map[string]bool{
+			"192.168.10.136": {"master-12": true, "c-master-11": true},
+			"192.168.10.139": {"master-13": true, "d-master-11": true},
+		}
+	}
+	return map[string]map[string]bool{
+		"192.168.10.136": {"master-12": true},
+		"192.168.10.139": {"master-13": true},
+	}
 }

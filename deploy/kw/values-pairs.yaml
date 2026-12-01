@@ -1,5 +1,6 @@
-# Guarded four-engine topology overlay. Applied only by the paired rollout
-# workflow, on top of values-kw.yaml; do not apply directly with Helm.
+# Opt-in four-engine topology overlay (scripts/kw-deploy.sh --paired). Layered on top of
+# values-kw.yaml, which alone is the default two-engine topology. Applied only by the paired
+# rollout workflow; do not apply directly with Helm.
 engine:
   pairedRollout:
     enabled: true

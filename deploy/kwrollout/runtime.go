@@ -18,15 +18,16 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// RuntimeConfig selects the existing kw installation. This path does not create
-// a cluster or bootstrap policy: it requires a healthy installed fleet first.
+// RuntimeConfig selects the existing kw installation and its engine topology. This path
+// does not create a cluster or bootstrap policy: it requires a healthy installed fleet first.
 type RuntimeConfig struct {
 	Context, Root, Tag, Origin, ProbeHelper string
+	Topology                                Topology
 	Report                                  func(string)
 }
 
-// Rollout assembles the real lock, readers, authenticated health checks, DNS
-// monitor, UID-safe enrolment and serial Helm stages. It refuses dirty sources.
+// Rollout assembles the real lock, readers, authenticated health checks, DNS monitor and
+// UID-safe transition for the configured topology. It refuses dirty sources.
 // Supporting-resource and bootstrap subprocesses check the same lock owner via
 // a private Unix socket before every Kubernetes/API call.
 func Rollout(ctx context.Context, config RuntimeConfig, client *http.Client) error {
@@ -34,8 +35,32 @@ func Rollout(ctx context.Context, config RuntimeConfig, client *http.Client) err
 }
 
 func rolloutWith(ctx context.Context, config RuntimeConfig, client *http.Client, execute commandRunner) error {
+	switch config.Topology {
+	case TopologyTwoEngine:
+		return rolloutTwoEngineWith(ctx, config, client, execute)
+	case TopologyPaired:
+		return rolloutPairedWith(ctx, config, client, execute)
+	}
+	return fmt.Errorf("explicit kw topology required (%s or %s)", TopologyTwoEngine, TopologyPaired)
+}
+
+// session is the topology-independent part of a rollout: the clean committed source and tag
+// checks, the retained deployment lock and its mutation guard, supporting phases run as child
+// processes under that guard, and the toolbox DNS probe. Callers must close it.
+type session struct {
+	config                      RuntimeConfig
+	execute                     commandRunner
+	client                      *http.Client
+	reader                      *FleetReader
+	image, chart                string
+	acquire, release, ownership func(context.Context) error
+	progress                    func(context.Context, string)
+	guard                       *mutationGuard
+}
+
+func newSession(ctx context.Context, config RuntimeConfig, client *http.Client, execute commandRunner) (*session, error) {
 	if config.Context == "" || !filepath.IsAbs(config.Root) || !regexp.MustCompile(`^sha-[0-9a-f]{7}$`).MatchString(config.Tag) || config.Report == nil || client == nil {
-		return fmt.Errorf("explicit rollout context, source root, immutable tag, reporter and authenticated client required")
+		return nil, fmt.Errorf("explicit rollout context, source root, immutable tag, reporter and authenticated client required")
 	}
 	var reportMu sync.Mutex
 	reporter := config.Report
@@ -49,15 +74,15 @@ func rolloutWith(ctx context.Context, config RuntimeConfig, client *http.Client,
 	}
 	status, err := git("status", "--porcelain", "--untracked-files=normal")
 	if err != nil || len(bytes.TrimSpace(status)) != 0 {
-		return fmt.Errorf("rollout requires a clean committed source tree")
+		return nil, fmt.Errorf("rollout requires a clean committed source tree")
 	}
 	head, err := git("rev-parse", "--short=7", "HEAD")
 	if err != nil || config.Tag != "sha-"+strings.TrimSpace(string(head)) {
-		return fmt.Errorf("rollout image tag must name the committed source HEAD")
+		return nil, fmt.Errorf("rollout image tag must name the committed source HEAD")
 	}
 	lock, err := NewDeploymentLock(config.Context, "nexora", "nexora")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	lock.execute = kubectlWith(config.Context, "nexora", execute)
 	var lockMu sync.Mutex
@@ -71,52 +96,94 @@ func rolloutWith(ctx context.Context, config RuntimeConfig, client *http.Client,
 			return operation(ctx)
 		}
 	}
-	acquire, release, ownership := serialized(lock.Acquire), serialized(lock.Release), serialized(lock.Check)
-	progress := func(ctx context.Context, stage string) {
+	s := &session{
+		config: config, execute: execute, client: client,
+		reader:    &FleetReader{execute: kubectlWith(config.Context, "nexora", execute)},
+		image:     "ant.kw.watteel.lab/oci-hosted/azrtydxb/nexora-engine:" + config.Tag,
+		chart:     filepath.Join(config.Root, "deploy/helm/nexora"),
+		acquire:   serialized(lock.Acquire),
+		release:   serialized(lock.Release),
+		ownership: serialized(lock.Check),
+	}
+	s.progress = func(ctx context.Context, stage string) {
 		_ = serialized(func(ctx context.Context) error { return lock.Note(ctx, stage) })(ctx) // advisory only
 	}
-	guard, err := newMutationGuard(ctx, ownership)
+	s.guard, err = newMutationGuard(ctx, s.ownership)
+	if err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *session) close() { s.guard.close() }
+
+// phase runs one supporting phase of kw-deploy.sh as a child process under the lock.
+// The paired topology is named explicitly; the default two-engine phase needs no flag.
+func (s *session) phase(name string) func(context.Context) error {
+	return func(ctx context.Context) error {
+		s.guard.setContext(ctx)
+		s.progress(ctx, "phase "+name)
+		s.config.Report("running guarded deployment phase: " + name)
+		args := []string{filepath.Join(s.config.Root, "scripts/kw-deploy.sh"), "--skip-build", "--tag", s.config.Tag}
+		if s.config.Topology == TopologyPaired {
+			args = append(args, "--paired")
+		}
+		command := commandSpec{Program: "bash", Args: args}
+		command.Env = guardEnvironment(os.Environ(), map[string]string{
+			"NEXORA_KW_CONTEXT": s.config.Context, "NEXORA_KW_API_URL": s.config.Origin,
+			"NEXORA_KW_DEPLOY_PHASE": name, "NEXORA_KW_GUARD_SOCKET": s.guard.path,
+		})
+		if _, err := s.execute(ctx, command); err != nil {
+			return fmt.Errorf("guarded %s phase failed; lock retained", name)
+		}
+		return ctx.Err()
+	}
+}
+
+// probe runs one toolbox DNS round; record observes every transport query, including failures.
+func (s *session) probe(ctx context.Context, probes []DNSProbe, record func(ProbeSample)) error {
+	return remoteDNSWith(ctx, kubectlWith(s.config.Context, "nexora-dev", s.execute), s.config.ProbeHelper, probes, record)
+}
+
+// reportSample is the default probe observer: one report line per transport query.
+func (s *session) reportSample(sample ProbeSample) {
+	body, _ := json.Marshal(sample)
+	s.config.Report("DNS sample: " + string(body))
+}
+
+// valueFiles selects the chart values of a topology. Only the paired layout adds the pair
+// overlay; the two-engine layout is values-kw.yaml alone.
+func (s *session) valueFiles() []string {
+	args := []string{"-f", filepath.Join(s.config.Root, "deploy/kw/values-kw.yaml")}
+	if s.config.Topology == TopologyPaired {
+		args = append(args, "-f", filepath.Join(s.config.Root, "deploy/kw/values-pairs.yaml"))
+	}
+	return args
+}
+
+func rolloutPairedWith(ctx context.Context, config RuntimeConfig, client *http.Client, execute commandRunner) error {
+	sess, err := newSession(ctx, config, client, execute)
 	if err != nil {
 		return err
 	}
-	defer guard.close()
-	phase := func(name string) func(context.Context) error {
-		return func(ctx context.Context) error {
-			guard.setContext(ctx)
-			progress(ctx, "phase "+name)
-			config.Report("running guarded deployment phase: " + name)
-			command := commandSpec{Program: "bash", Args: []string{filepath.Join(config.Root, "scripts/kw-deploy.sh"), "--skip-build", "--tag", config.Tag}}
-			command.Env = guardEnvironment(os.Environ(), map[string]string{
-				"NEXORA_KW_CONTEXT": config.Context, "NEXORA_KW_API_URL": config.Origin,
-				"NEXORA_KW_DEPLOY_PHASE": name, "NEXORA_KW_GUARD_SOCKET": guard.path,
-			})
-			if _, err := execute(ctx, command); err != nil {
-				return fmt.Errorf("guarded %s phase failed; lock retained", name)
-			}
-			return ctx.Err()
-		}
-	}
-	reader := &FleetReader{execute: kubectlWith(config.Context, "nexora", execute)}
-	image := "ant.kw.watteel.lab/oci-hosted/azrtydxb/nexora-engine:" + config.Tag
+	defer sess.close()
 	probe := func(ctx context.Context, probes []DNSProbe) error {
-		return remoteDNSWith(ctx, kubectlWith(config.Context, "nexora-dev", execute), config.ProbeHelper, probes, func(sample ProbeSample) {
-			body, _ := json.Marshal(sample)
-			config.Report("DNS sample: " + string(body))
-		})
+		return sess.probe(ctx, probes, sess.reportSample)
 	}
 	var bound, observed FleetSnapshot
 	helmArgs := func(stage Stage) []string {
-		return []string{"--kube-context", config.Context, "-n", "nexora", "-f", filepath.Join(config.Root, "deploy/kw/values-kw.yaml"), "-f", filepath.Join(config.Root, "deploy/kw/values-pairs.yaml"), "--set-string", "image.tag=" + config.Tag, "--set-string", "engine.pairedRollout.workload=" + stage.RollingWorkload, "--set", fmt.Sprintf("engine.pairedRollout.legacySelectors=%t", stage.LegacySelectors)}
+		args := []string{"--kube-context", config.Context, "-n", "nexora"}
+		args = append(args, sess.valueFiles()...)
+		return append(args, "--set-string", "image.tag="+config.Tag, "--set-string", "engine.pairedRollout.workload="+stage.RollingWorkload, "--set", fmt.Sprintf("engine.pairedRollout.legacySelectors=%t", stage.LegacySelectors))
 	}
-	chart := filepath.Join(config.Root, "deploy/helm/nexora")
 	render := func(ctx context.Context, stage Stage) error {
-		args := append([]string{"template", "nexora", chart}, helmArgs(stage)...)
+		args := append([]string{"template", "nexora", sess.chart}, helmArgs(stage)...)
 		args = append(args, "--api-versions", "monitoring.coreos.com/v1", "--api-versions", "postgresql.cnpg.io/v1")
 		body, err := execute(ctx, commandSpec{Program: "helm", Args: args})
 		if err != nil {
 			return fmt.Errorf("render stage %s failed", stage.Name)
 		}
-		return validateRenderedEngines(body, stage, image)
+		return validateRenderedEngines(body, stage, sess.image)
 	}
 	// Validate every permitted stage before acquiring a production lock.
 	stages := []Stage{{Name: "frozen", LegacySelectors: true}, {Name: "paired"}}
@@ -131,20 +198,20 @@ func rolloutWith(ctx context.Context, config RuntimeConfig, client *http.Client,
 		}
 	}
 	s := steps{
-		lock: acquire, unlock: release, ownership: ownership, progress: progress,
-		prepare: phase("support"), finalize: phase("bootstrap"),
+		lock: sess.acquire, unlock: sess.release, ownership: sess.ownership, progress: sess.progress,
+		prepare: sess.phase("support"), finalize: sess.phase("bootstrap"),
 		monitorInterval: time.Second,
 		checkDNS:        func(ctx context.Context) error { return probe(ctx, VIPDNSProbes()) },
 		inspect: func(ctx context.Context) (bool, error) {
 			var err error
-			bound, err = Preflight(ctx, reader, client, config.Origin, probe, config.Report)
+			bound, err = Preflight(ctx, sess.reader, client, config.Origin, probe, config.Report)
 			if err == nil {
-				err = reader.CheckNodes(ctx, bound)
+				err = sess.reader.CheckNodes(ctx, bound)
 			}
 			return bound.LegacySelectors, err
 		},
 		health: func(ctx context.Context, gate Gate) error {
-			current, err := reader.inspect(ctx, image, gate.Desired)
+			current, err := sess.reader.inspect(ctx, sess.image, gate.Desired)
 			if err != nil {
 				return err
 			}
@@ -170,10 +237,10 @@ func rolloutWith(ctx context.Context, config RuntimeConfig, client *http.Client,
 			return nil
 		},
 		enroll: func(ctx context.Context, anchors []string) error {
-			return reader.enrollPairs(ctx, observed, anchors, ownership)
+			return sess.reader.enrollPairs(ctx, observed, anchors, sess.ownership)
 		},
 		apply: func(ctx context.Context, stage Stage) error {
-			if err := reader.CheckNodes(ctx, observed); err != nil {
+			if err := sess.reader.CheckNodes(ctx, observed); err != nil {
 				return err
 			}
 			if err := render(ctx, stage); err != nil {
@@ -181,12 +248,12 @@ func rolloutWith(ctx context.Context, config RuntimeConfig, client *http.Client,
 			}
 			// Rendering and capacity inspection take time: check ownership again
 			// immediately before the only controller mutation in this stage.
-			if err := ownership(ctx); err != nil {
+			if err := sess.ownership(ctx); err != nil {
 				return err
 			}
 			stageCtx, cancel := context.WithTimeout(ctx, 16*time.Minute)
 			defer cancel()
-			args := append([]string{"upgrade", "nexora", chart}, helmArgs(stage)...)
+			args := append([]string{"upgrade", "nexora", sess.chart}, helmArgs(stage)...)
 			// Helm 4's watcher insists that even OnDelete DaemonSets have
 			// updated pods. Legacy readiness respects intentionally frozen
 			// partners; our subsequent gates still require the selected image,
@@ -202,7 +269,7 @@ func rolloutWith(ctx context.Context, config RuntimeConfig, client *http.Client,
 			// draining. Wait only for the known replaced target pod to vanish;
 			// do not retry or suppress any DNS/management health failure.
 			for _, previous := range observed.Pods {
-				if previous.Workload != stage.RollingWorkload || previous.Image == image {
+				if previous.Workload != stage.RollingWorkload || previous.Image == sess.image {
 					continue
 				}
 				args := []string{"--context", config.Context, "-n", "nexora", "--request-timeout=130s", "wait", "--for=delete", "pod/" + previous.Name, "--timeout=120s"}
@@ -216,7 +283,22 @@ func rolloutWith(ctx context.Context, config RuntimeConfig, client *http.Client,
 	return run(ctx, KWPairTopology(), s)
 }
 
+// validateRenderedEngines checks one paired stage render: exactly the four approved
+// workloads, with only the stage's rolling workload updating by RollingUpdate.
 func validateRenderedEngines(body []byte, stage Stage, image string) error {
+	strategy := func(m Member) string {
+		if m.Workload == stage.RollingWorkload {
+			return "RollingUpdate"
+		}
+		return "OnDelete"
+	}
+	return validateEngineRender(body, image, TopologyPaired.Members(), strategy)
+}
+
+// validateEngineRender checks every rendered engine DaemonSet against the approved members of
+// a topology: identity, image, state path, node pinning, capacity requests and update strategy.
+// The render must contain exactly those members and no others.
+func validateEngineRender(body []byte, image string, members []Member, strategyOf func(Member) string) error {
 	decoder := yaml.NewDecoder(bytes.NewReader(body))
 	seen := map[string]bool{}
 	for {
@@ -239,11 +321,9 @@ func validateRenderedEngines(body []byte, stage Stage, image string) error {
 			return err
 		}
 		var member Member
-		for _, pair := range KWPairTopology() {
-			for _, candidate := range pair.Members {
-				if candidate.Workload == ds.Metadata.Name {
-					member = candidate
-				}
+		for _, candidate := range members {
+			if candidate.Workload == ds.Metadata.Name {
+				member = candidate
 			}
 		}
 		if member.Workload == "" || seen[member.Workload] {
@@ -283,11 +363,7 @@ func validateRenderedEngines(body []byte, stage Stage, image string) error {
 		if err := json.Unmarshal(data, &scheduling); err != nil {
 			return err
 		}
-		strategy := "OnDelete"
-		if member.Workload == stage.RollingWorkload {
-			strategy = "RollingUpdate"
-		}
-		if scheduling.Spec.UpdateStrategy.Type != strategy {
+		if scheduling.Spec.UpdateStrategy.Type != strategyOf(member) {
 			return fmt.Errorf("rendered stage permits the wrong rolling workloads")
 		}
 		terms := scheduling.Spec.Template.Spec.Affinity.NodeAffinity.Required.Terms
@@ -308,8 +384,8 @@ func validateRenderedEngines(body []byte, stage Stage, image string) error {
 			return fmt.Errorf("rendered engine requests differ from the capacity budget")
 		}
 	}
-	if len(seen) != 4 {
-		return fmt.Errorf("rendering must contain exactly four approved engine workloads")
+	if len(seen) != len(members) {
+		return fmt.Errorf("rendering must contain exactly %d approved engine workloads", len(members))
 	}
 	return nil
 }

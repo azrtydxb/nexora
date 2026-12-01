@@ -185,7 +185,7 @@ func TestAssembledRuntimeMigration(t *testing.T) {
 				return nil, fmt.Errorf("unexpected command %s", command.Program)
 			}
 			root, _ := filepath.Abs("../..")
-			err := rolloutWith(ctx, RuntimeConfig{Context: "kw-fixture", Root: root, Tag: "sha-1234567", Origin: server.URL, ProbeHelper: "/tmp/nexora-kw-probe-fixture", Report: func(string) {}}, server.Client(), executor)
+			err := rolloutWith(ctx, RuntimeConfig{Topology: TopologyPaired, Context: "kw-fixture", Root: root, Tag: "sha-1234567", Origin: server.URL, ProbeHelper: "/tmp/nexora-kw-probe-fixture", Report: func(string) {}}, server.Client(), executor)
 			if mode == "success" {
 				want := []string{"support", "helm:", "enroll:pod-a", "enroll:pod-b", "helm:", "helm:nexora-engine-a", "helm:nexora-engine-b", "helm:nexora-engine-c", "helm:nexora-engine-d", "helm:", "bootstrap"}
 				if err != nil || !slices.Equal(mutations, want) || store.obj.Data["owner"] != "" {
