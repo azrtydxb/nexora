@@ -254,7 +254,7 @@ func (v *Validator) validateRPZ(ctx context.Context, a Action) error {
 	if err != nil {
 		return err
 	}
-	zones, err := v.names(ctx, "select name from zones")
+	zones, err := v.hostedZones(ctx)
 	if err != nil {
 		return err
 	}
@@ -294,6 +294,12 @@ func (v *Validator) validateRPZ(ctx context.Context, a Action) error {
 		}
 	}
 	return nil
+}
+
+// hostedZones is the name of every hosted zone family, once: named views share their default
+// zone's name and are not zones of their own.
+func (v *Validator) hostedZones(ctx context.Context) ([]string, error) {
+	return v.names(ctx, "select distinct name from zones where view_of is null")
 }
 
 func (v *Validator) names(ctx context.Context, sql string) ([]string, error) {
