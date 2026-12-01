@@ -1,4 +1,5 @@
 use hickory_proto::op::{Edns, Message, MessageType, OpCode, Query, ResponseCode};
+use hickory_proto::rr::rdata::opt::{EdnsCode, EdnsOption};
 use hickory_proto::rr::{Name, RData, Record, RecordType, rdata::A};
 use hickory_proto::serialize::binary::{BinDecodable, BinEncodable};
 use nexora_engine::bootstrap::Bootstrap;
@@ -280,4 +281,27 @@ fn edns_version_above_zero_gets_badvers() {
         body.contains("rcode=\"other\""),
         "rcode 16 is counted as other: {body}"
     );
+}
+
+#[test]
+fn filter_block_carries_ede_blocked_only_for_edns_clients() {
+    let (srv, _) = start_engine(
+        fake_upstream(Arc::new(AtomicUsize::new(0)), 1),
+        "127.0.0.0/8",
+        Some("ads.example\n"),
+    );
+    let with = ask(srv, "x.ads.example.", Some(1232));
+    let ede = with
+        .edns
+        .as_ref()
+        .expect("OPT in a blocked reply to an EDNS client")
+        .options()
+        .get(EdnsCode::from(15))
+        .expect("EDE option");
+    match ede {
+        EdnsOption::Unknown(15, data) => assert_eq!(data[..2], 15u16.to_be_bytes(), "Blocked"),
+        other => panic!("expected EDE, got {other:?}"),
+    }
+    let without = ask(srv, "y.ads.example.", None);
+    assert!(without.edns.is_none(), "no OPT added for a non-EDNS client");
 }

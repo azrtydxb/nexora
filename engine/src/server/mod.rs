@@ -26,7 +26,7 @@ use crate::filter::decisions::DecisionCache;
 use crate::filter::{EffectivePolicy, ListHit, RewriteAnswer, Verdict};
 use crate::inflight::{self, InFlight, Join, Resolution};
 use crate::recursor::dispatch::{self, ForwardUpstream, MissQuery, RpzPending};
-use crate::recursor::rpz::apply::{PolicyOutcome, apply_action};
+use crate::recursor::rpz::apply::{EDE_BLOCKED, PolicyOutcome, apply_action};
 use crate::recursor::rpz::index::QueryPhase;
 use crate::recursor::rpz::parse::RpzAction;
 use crate::recursor::{LocalBoxFuture, RecursorState};
@@ -478,9 +478,14 @@ pub fn handle_packet(
         Verdict::Allowed(hit) => record_hit(ctx, policy, hit, true, &mut rec),
         Verdict::Blocked(hit) => {
             record_hit(ctx, policy, hit, false, &mut rec);
+            // RFC 8914: tell an EDNS client the answer was blocked (code 15).
+            let blocked_opt = opt.map(|o| ReplyOpt {
+                ede: Some(EDE_BLOCKED),
+                ..o
+            });
             let n = policy
                 .block_reply()
-                .write(&q, &mut out[..limit], opt.as_ref());
+                .write(&q, &mut out[..limit], blocked_opt.as_ref());
             return reply(&scope, rec, out, n);
         }
         // Rewrite replies never enter the cache.

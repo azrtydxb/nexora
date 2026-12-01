@@ -27,6 +27,11 @@ const FLAG_TC: u8 = 0x02;
 const RCODE_NXDOMAIN: u8 = 3;
 /// The most upstreams one parallel race queries.
 pub const PARALLEL_LIMIT: usize = 8;
+/// How long a parallel race keeps waiting for a NOERROR after the first NXDOMAIN reply.
+// debt: fixed 75 ms; a genuine NXDOMAIN is delayed by at most this when some raced upstream is
+// slower or down. Revisit if upstream RTTs regularly exceed it (then a wrong NXDOMAIN still wins)
+// or if the added NXDOMAIN latency shows up in the query log; never exceeds OVERALL_DEADLINE.
+pub const NXDOMAIN_GRACE: Duration = Duration::from_millis(75);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Question {
@@ -604,7 +609,8 @@ async fn sequential(
 }
 
 /// Queries up to `max` (0 = [`PARALLEL_LIMIT`]) admitted candidates at once, fastest first, and
-/// returns the first acceptable reply. Each attempt is its own local task that settles its
+/// returns the first NOERROR reply. An NXDOMAIN is held for up to [`NXDOMAIN_GRACE`] in case
+/// another upstream disagrees (#100). Each attempt is its own local task that settles its
 /// upstream's health even after the race returned; a loser's reply is dropped with the channel.
 /// Without an acceptable reply the first other reply is returned, else the last error.
 async fn race(
@@ -671,25 +677,58 @@ async fn race(
     drop(tx);
     let raced = order.len() as u8; // at most PARALLEL_LIMIT
     let mut best = None;
-    while let Some((index, result, rtt)) = rx.recv().await {
+    // A fast NXDOMAIN is held, not returned: a wrong one (a filtering resolver) must not beat a
+    // slower NOERROR. It is released once the others have all replied or the grace window ends.
+    let mut held_nx: Option<Forwarded> = None;
+    let mut grace_end: Option<Instant> = None;
+    loop {
+        let next = match grace_end {
+            None => rx.recv().await,
+            Some(end) => {
+                match tokio::time::timeout(end.saturating_duration_since(Instant::now()), rx.recv())
+                    .await
+                {
+                    Ok(next) => next,
+                    Err(_) => break,
+                }
+            }
+        };
+        let Some((index, result, rtt)) = next else {
+            break;
+        };
         match result {
             Ok(response) => {
                 let won = acceptable(&response);
+                let nxdomain = won && response[3] & 0x0f == RCODE_NXDOMAIN;
                 let forwarded = Forwarded {
                     response,
                     upstream_index: index,
                     rtt,
                     raced,
                 };
-                if won {
+                if nxdomain {
+                    if held_nx.is_none() {
+                        grace_end =
+                            Some((Instant::now() + NXDOMAIN_GRACE).min(start + OVERALL_DEADLINE));
+                        held_nx = Some(forwarded);
+                    }
+                } else if won {
                     set.health[index].race_wins.fetch_add(1, Ordering::Relaxed);
                     RACE.observe(start.elapsed());
                     return Ok(forwarded);
+                } else {
+                    best.get_or_insert(forwarded);
                 }
-                best.get_or_insert(forwarded);
             }
             Err(e) => last = e,
         }
+    }
+    if let Some(forwarded) = held_nx {
+        set.health[forwarded.upstream_index]
+            .race_wins
+            .fetch_add(1, Ordering::Relaxed);
+        RACE.observe(start.elapsed());
+        return Ok(forwarded);
     }
     match best {
         Some(forwarded) => Ok(forwarded),
