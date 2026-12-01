@@ -28,6 +28,10 @@ type ImportResult struct {
 
 // Import replaces every record and the SOA fields of primary zone zoneID (at revision) with the
 // zone file content. The file's SOA serial is adopted when RFC 1982-greater than the current one.
+//
+// zoneID names one concrete view (the default or a named view): the import replaces that view's
+// records and SOA only. It never touches client matchers, view state, transfer/NOTIFY/upstream
+// bindings or the configuration revision, and never writes another view of the family.
 func (s *Service) Import(ctx context.Context, actor auth.Actor, zoneID uuid.UUID, revision int64, content string) (*ImportResult, error) {
 	current, err := s.GetZone(ctx, zoneID)
 	if err != nil {

@@ -136,7 +136,10 @@ func (s *Service) Delete(ctx context.Context, actor auth.Actor, id uuid.UUID, re
 		var used bool
 		err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM zones WHERE transfer_tsig_key_id = $1 OR $1 = ANY(update_tsig_key_ids)
 			OR notify_targets @> jsonb_build_array(jsonb_build_object('tsig_key_id', $1::text))
-			OR primaries @> jsonb_build_array(jsonb_build_object('tsig_key_id', $1::text)))`, id).Scan(&used)
+			OR primaries @> jsonb_build_array(jsonb_build_object('tsig_key_id', $1::text))
+			OR EXISTS (SELECT 1 FROM zone_view_transfer_bindings WHERE tsig_key_id = $1)
+			OR EXISTS (SELECT 1 FROM zone_view_notify_bindings WHERE tsig_key_id = $1)
+			OR EXISTS (SELECT 1 FROM zone_view_upstream_bindings WHERE tsig_key_id = $1))`, id).Scan(&used)
 		if err != nil {
 			return auth.Change{}, err
 		}

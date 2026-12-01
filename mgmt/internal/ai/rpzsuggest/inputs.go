@@ -283,9 +283,10 @@ func findingNames(ctx context.Context, st *store.Store) ([]named, error) {
 	return out, store.MapError(rows.Err())
 }
 
-// zoneRegistrables is the registrable name of every hosted zone.
+// zoneRegistrables is the registrable name of every hosted zone, once per zone family: named
+// views share their default zone's name and are not zones of their own.
 func zoneRegistrables(ctx context.Context, st *store.Store) ([]string, error) {
-	rows, err := st.Pool.Query(ctx, "select name from zones")
+	rows, err := st.Pool.Query(ctx, "select distinct name from zones where view_of is null")
 	if err != nil {
 		return nil, store.MapError(err)
 	}

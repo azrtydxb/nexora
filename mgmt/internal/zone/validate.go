@@ -1,10 +1,15 @@
 package zone
 
 import (
+	"context"
 	"fmt"
+	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/miekg/dns"
 )
 
@@ -109,6 +114,85 @@ func checkOwner(apex, o string, types ownerTypes) error {
 	for _, parent := range ancestors(apex, o) {
 		if types[parent][dns.TypeDNAME] > 0 {
 			return invalid("dname_occludes", fmt.Sprintf("%s is below the DNAME at %s", o, parent))
+		}
+	}
+	return nil
+}
+
+var viewLabel = regexp.MustCompile(`^[a-z0-9-]{1,63}$`)
+
+// validViewName checks a view label: 1-63 lowercase letters, digits or hyphens, and not the
+// reserved name "default".
+func validViewName(name string) (string, error) {
+	if !viewLabel.MatchString(name) || name == "default" {
+		return "", withMessage(ErrInvalidViewName, fmt.Sprintf("view name %q must be 1-63 lowercase letters, digits or hyphens and not \"default\"", name))
+	}
+	return name, nil
+}
+
+// validateFamilyTx enforces the rules that span the views of one family (spec S-8, S-13; owner
+// decision Q4). It reads inside tx, so callers run it after their writes and under the family
+// lock. A family without named views has nothing to check.
+//
+// Always: a transfer-bound key is not an UPDATE key of another view, and not the transfer key of
+// another view (that view's transfers would select the bound view instead).
+//
+// Once any named view is active (the family is split), the default and every active view also
+// need explicit transfer peer CIDRs and a transfer TSIG key, and every upstream of an active
+// secondary view needs a TSIG key.
+func validateFamilyTx(ctx context.Context, tx pgx.Tx, root uuid.UUID) error {
+	var n int
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM zones WHERE view_of = $1", root).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		return nil
+	}
+	fam, err := loadFamilyTx(ctx, tx, root, false)
+	if err != nil {
+		return err
+	}
+	bindings, err := listTransferBindings(ctx, tx, root)
+	if err != nil {
+		return err
+	}
+	all := fam.All()
+	byID := map[uuid.UUID]*Zone{}
+	for _, z := range all {
+		byID[z.ID] = z
+	}
+	for _, b := range bindings {
+		bound := byID[b.ViewID]
+		for _, z := range all {
+			if z.ID == b.ViewID {
+				continue
+			}
+			if slices.Contains(z.UpdateTSIGKeyIDs, b.KeyID) {
+				return withMessage(ErrUpdateKeyBound, fmt.Sprintf("the TSIG key bound to view %s is an UPDATE key of view %s", displayName(bound), displayName(z)))
+			}
+			if z.TransferTSIGKeyID != nil && *z.TransferTSIGKeyID == b.KeyID {
+				return withMessage(ErrKeyBoundElsewhere, fmt.Sprintf("the transfer key of view %s is bound to view %s", displayName(z), displayName(bound)))
+			}
+		}
+	}
+	if !fam.Split() {
+		return nil
+	}
+	for _, z := range append([]*Zone{fam.Default}, fam.ActiveViews()...) {
+		who := displayName(z)
+		if len(z.TransferAllowCIDRs) == 0 {
+			return withMessage(ErrSplitSettings, fmt.Sprintf("view %s needs explicit transfer peer CIDRs once the zone is split", who))
+		}
+		if z.TransferTSIGKeyID == nil {
+			return withMessage(ErrSplitSettings, fmt.Sprintf("view %s needs a transfer TSIG key once the zone is split", who))
+		}
+		if z.Kind != "secondary" {
+			continue
+		}
+		for _, ep := range z.Primaries {
+			if ep.TSIGKeyID == nil {
+				return withMessage(ErrUpstreamKeyNeeded, fmt.Sprintf("view %s: upstream %s needs a TSIG key to select the intended upstream view", who, ep.Address))
+			}
 		}
 	}
 	return nil

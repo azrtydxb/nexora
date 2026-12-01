@@ -37,6 +37,10 @@ type SOA struct {
 type Endpoint struct {
 	Address   string     `json:"address"`
 	TSIGKeyID *uuid.UUID `json:"tsig_key_id"`
+	// LocalAddress is the optional source address of transfers to this primary (split-DNS
+	// source binding); it needs LocalAddressNATAck because management pods are usually SNATed.
+	LocalAddress       string `json:"local_address,omitempty"`
+	LocalAddressNATAck bool   `json:"local_address_nat_ack,omitempty"`
 }
 
 // Zone is one hosted zone row.
@@ -80,6 +84,11 @@ type Zone struct {
 	MatchCIDRs     []netip.Prefix
 	State          string // ZoneStateStaged | ZoneStateActive
 	ConfigRevision int64  // bumped by matcher/state changes, not by record edits
+	// BindingRevision moves with the view's transfer/NOTIFY/upstream bindings and kind; in-flight
+	// refresh and NOTIFY work pinned to an older value is stale.
+	BindingRevision int64
+	// ViewCount is the number of named views of a default zone (0 for views and single-view zones).
+	ViewCount int
 }
 
 // Zone view states. A staged view is not served until it is activated.
