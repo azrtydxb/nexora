@@ -2148,18 +2148,22 @@ checks are in `deploy/kw/README.md`. `scripts/kw-deploy.sh` builds the images
 from a clean worktree of HEAD (tag `sha-<7>`), then upgrades the existing installation
 under a release-scoped lock and DNS monitor. Supporting manifests and bootstrap
 check the same owner before each Kubernetes/API call. Fresh installation and legacy
-resource adoption are refused by this upgrade-only path. The target uses
-`deploy/kw/values-kw.yaml` plus `deploy/kw/values-pairs.yaml`; raw Helm bypasses the
-required sequencing and must not be used.
+resource adoption are refused by this upgrade-only path. The default target is the
+two-engine topology (`deploy/kw/values-kw.yaml` alone); `--paired` adds the overlay
+`deploy/kw/values-pairs.yaml` for the four-engine topology. Raw Helm bypasses the required sequencing and must not be used.
 
 ```sh
-scripts/kw-preflight.sh
-scripts/kw-deploy.sh
-scripts/kw-preflight.sh --require-paired
+scripts/kw-preflight.sh --topology two-engine
+scripts/kw-deploy.sh               # two engines (default): one guarded upgrade, DNS monitored, rollback on failure
+scripts/kw-deploy.sh --paired      # four engines: the guarded paired workflow
+scripts/kw-acceptance.sh           # expects two scheduled engines
+scripts/kw-acceptance.sh --paired  # expects four
 ```
 
-All four engines stay frozen by default. The orchestrator admits one named workload
-at a time after verifying its partner. On interruption, inspect the retained
+Two-engine (default): one guarded `helm upgrade --wait` surge-rolls both engines while DNS is monitored
+throughout; a failed Helm step, failed gate or lost DNS query rolls the release back to the revision deployed
+before the run. Paired (`--paired`): all four engines stay frozen by default, and the orchestrator admits one
+named workload at a time after verifying its partner. On interruption, inspect the retained
 `nexora-deploy-lock`, Helm history/status and actual pod/endpoint identities before
 manual recovery; never clear ownership just because a client process timed out.
 
@@ -2184,16 +2188,16 @@ manual recovery; never clear ownership just because a client process timed out.
 from the dev pod against the live release. The admin password is in the secret `nexora-admin`
 (`kubectl --context kw -n nexora get secret nexora-admin -o jsonpath='{.data.password}' | base64 -d`).
 
-| Component                                 | Address                                                                                                     |
-| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| GUI and API                               | `https://nexora.kw.watteel.lab` (ingress class `nginx`, ClusterIssuer `cluster-ca`)                         |
-| Engine gRPC                               | `192.168.10.135:9443`, in cluster `nexora-mgmt-grpc.nexora.svc.cluster.local:9443`                          |
-| DNS target pair a/master-12 + c/master-11 | `192.168.10.136` (`nexora-dns`): 53, DoT 853, DoH 443 `/dns-query`, DoQ 853; `externalTrafficPolicy: Local` |
-| DNS target pair b/master-13 + d/master-11 | `192.168.10.139` (`nexora-dns-2`), same ports; `externalTrafficPolicy: Local`                               |
-| Database                                  | CNPG cluster `nexora-db` (`deploy/kw/cnpg-cluster.yaml`), secret `nexora-db-app`                            |
-| Query logs                                | OpenSearch in namespace `nexora` via `nexora-otelcol`                                                       |
-| Traces                                    | Jaeger `jaeger.observability:4317`                                                                          |
-| Metrics                                   | kube-prometheus-stack; ServiceMonitor and PrometheusRule in `monitoring` with `release: kps`                |
+| Component                            | Address                                                                                                     |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| GUI and API                          | `https://nexora.kw.watteel.lab` (ingress class `nginx`, ClusterIssuer `cluster-ca`)                         |
+| Engine gRPC                          | `192.168.10.135:9443`, in cluster `nexora-mgmt-grpc.nexora.svc.cluster.local:9443`                          |
+| DNS target a/master-12 (+ c, paired) | `192.168.10.136` (`nexora-dns`): 53, DoT 853, DoH 443 `/dns-query`, DoQ 853; `externalTrafficPolicy: Local` |
+| DNS target b/master-13 (+ d, paired) | `192.168.10.139` (`nexora-dns-2`), same ports; `externalTrafficPolicy: Local`                               |
+| Database                             | CNPG cluster `nexora-db` (`deploy/kw/cnpg-cluster.yaml`), secret `nexora-db-app`                            |
+| Query logs                           | OpenSearch in namespace `nexora` via `nexora-otelcol`                                                       |
+| Traces                               | Jaeger `jaeger.observability:4317`                                                                          |
+| Metrics                              | kube-prometheus-stack; ServiceMonitor and PrometheusRule in `monitoring` with `release: kps`                |
 
 kw runs recursive mode (from the root servers) with DNSSEC validation, including
 validation of forwarded answers.

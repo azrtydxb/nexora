@@ -63,7 +63,8 @@ func TestKwAcceptanceIncludesM8(t *testing.T) {
 		t.Fatal(err)
 	}
 	script := string(b)
-	for _, required := range []string{"NEXORA_KW_M8=1", "run=\"${1:-TestKwSmoke|TestKwSmokeM8|", "NEXORA_KW_EXPECTED_ENGINES", "--require-paired"} {
+	// The default is the two-engine topology; --paired keeps the four-engine checks.
+	for _, required := range []string{"NEXORA_KW_M8=1", "run=\"${1:-TestKwSmoke|TestKwSmokeM8|", "NEXORA_KW_EXPECTED_ENGINES", "--topology \"$topology\"", "= --paired ]"} {
 		if !strings.Contains(script, required) {
 			t.Errorf("M8 live wiring lacks %q", required)
 		}

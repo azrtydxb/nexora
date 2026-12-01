@@ -59,7 +59,7 @@ func (r *FleetReader) CheckNodes(ctx context.Context, fleet FleetSnapshot) error
 	if err := json.Unmarshal(data, &pods); err != nil {
 		return err
 	}
-	for _, name := range []string{"master-11", "master-12", "master-13"} {
+	for _, name := range fleet.Topology.Nodes() {
 		allocated := map[string]*big.Rat{"cpu": new(big.Rat), "memory": new(big.Rat), "pods": new(big.Rat)}
 		for _, pod := range pods.Items {
 			if pod.Spec.NodeName != name || pod.Status.Phase == "Succeeded" || pod.Status.Phase == "Failed" {
@@ -89,18 +89,16 @@ func (r *FleetReader) CheckNodes(ctx context.Context, fleet FleetSnapshot) error
 			}
 		}
 		missing := 1 // one same-node surge
-		for _, pair := range KWPairTopology() {
-			for _, member := range pair.Members {
-				if member.Node != name {
-					continue
-				}
-				present := false
-				for _, p := range fleet.Pods {
-					present = present || p.Workload == member.Workload
-				}
-				if !present {
-					missing++
-				}
+		for _, member := range fleet.Topology.Members() {
+			if member.Node != name {
+				continue
+			}
+			present := false
+			for _, p := range fleet.Pods {
+				present = present || p.Workload == member.Workload
+			}
+			if !present {
+				missing++
 			}
 		}
 		allocated["cpu"].Add(allocated["cpu"], big.NewRat(int64(missing), 2))
@@ -148,7 +146,7 @@ func (r *FleetReader) CheckNodes(ctx context.Context, fleet FleetSnapshot) error
 	for _, node := range nodes.Items {
 		labels[node.Metadata.Name] = node.Metadata.Labels
 	}
-	if err := r.checkL2Announcers(ctx, labels); err != nil {
+	if err := r.checkL2Announcers(ctx, labels, fleet.Topology); err != nil {
 		return err
 	}
 	return ctx.Err()

@@ -25,8 +25,12 @@ func KWPairTopology() []Pair {
 // FleetSnapshot contains only public identities and serving topology. It is not
 // permission to deploy: the caller must retain/revalidate bindings under lock.
 type FleetSnapshot struct {
+	// LegacySelectors means the VIP Services select by engine-instance, not failover pair.
+	// The two-engine topology is always legacy-selected; a four-member migration may be too.
 	LegacySelectors bool
 	Pods            []ServingPod
+	// Topology is derived from the serving members: two members are the two-engine layout.
+	Topology Topology
 }
 
 // FleetReader assembles controller, pod, persisted identity and VIP observations.
@@ -89,6 +93,10 @@ func (r *FleetReader) inspect(ctx context.Context, image string, desired []strin
 	if err := validateFleetIsolation(snapshot.Pods); err != nil {
 		return snapshot, err
 	}
+	snapshot.Topology = TopologyPaired
+	if len(snapshot.Pods) == 2 {
+		snapshot.Topology = TopologyTwoEngine
+	}
 	for i, pair := range KWPairTopology() {
 		name := "nexora-dns"
 		if i == 1 {
@@ -107,6 +115,9 @@ func (r *FleetReader) inspect(ctx context.Context, image string, desired []strin
 			snapshot.LegacySelectors = legacy
 		} else if snapshot.LegacySelectors != legacy {
 			return snapshot, fmt.Errorf("partial VIP selector cutover; diagnose before resuming")
+		}
+		if snapshot.Topology == TopologyTwoEngine && !legacy {
+			return snapshot, fmt.Errorf("two-engine fleet requires engine-instance VIP selectors")
 		}
 		if err := r.checkPair(ctx, snapshot.Pods, pair, name, legacy); err != nil {
 			return snapshot, err

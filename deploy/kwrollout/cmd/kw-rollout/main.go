@@ -27,7 +27,7 @@ func main() {
 
 func execute(ctx context.Context, args []string, input io.Reader, output io.Writer) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: kw-rollout check|deploy|release-lock --context kw --probe-helper PATH [--root PATH --tag sha-COMMIT] | dns")
+		return fmt.Errorf("usage: kw-rollout check|deploy|release-lock --context kw --probe-helper PATH [--topology two-engine|paired] [--root PATH --tag sha-COMMIT] | dns")
 	}
 	if args[0] == "dns" {
 		if len(args) != 1 {
@@ -71,12 +71,26 @@ func execute(ctx context.Context, args []string, input io.Reader, output io.Writ
 	helper := flags.String("probe-helper", "", "unique compiled toolbox probe executable")
 	root := flags.String("root", "", "clean committed source root (deployment only)")
 	tag := flags.String("tag", "", "image tag naming source HEAD (deployment only)")
-	requirePaired := flags.Bool("require-paired", false, "require the completed four-engine topology")
+	// deploy defaults to the two-engine topology. check verifies conformance only when a
+	// topology is named (kw-acceptance names one); an empty value keeps the read-only preflight.
+	defaultTopology := ""
+	if args[0] == "deploy" {
+		defaultTopology = string(kwrollout.TopologyTwoEngine)
+	}
+	topologyName := flags.String("topology", defaultTopology, "engine topology: two-engine (default for deploy) or paired")
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
 	if flags.NArg() != 0 || *kubeContext == "" || *helper == "" {
 		return fmt.Errorf("context and toolbox probe helper required")
+	}
+	var topology kwrollout.Topology
+	if *topologyName != "" {
+		parsed, err := kwrollout.ParseTopology(*topologyName)
+		if err != nil {
+			return err
+		}
+		topology = parsed
 	}
 	timeout := 2 * time.Minute
 	if args[0] == "deploy" {
@@ -91,13 +105,13 @@ func execute(ctx context.Context, args []string, input io.Reader, output io.Writ
 	defer client.CloseIdleConnections()
 	if args[0] == "deploy" {
 		return kwrollout.Rollout(ctx, kwrollout.RuntimeConfig{Context: *kubeContext, Root: *root, Tag: *tag, Origin: *origin, ProbeHelper: *helper,
-			Report: func(message string) { fmt.Fprintln(output, message) }}, client)
+			Topology: topology, Report: func(message string) { fmt.Fprintln(output, message) }}, client)
 	}
 	snapshot, err := kwrollout.Preflight(ctx, kwrollout.NewFleetReader(*kubeContext), client, *origin, func(ctx context.Context, probes []kwrollout.DNSProbe) error {
 		return kwrollout.RemoteDNS(ctx, *kubeContext, *helper, probes)
 	}, func(message string) { fmt.Fprintln(output, message) })
-	if err == nil && *requirePaired && (snapshot.LegacySelectors || len(snapshot.Pods) != 4) {
-		return fmt.Errorf("acceptance requires four engines and paired VIP selectors")
+	if err == nil && topology != "" && !snapshot.ConformsTo(topology) {
+		return fmt.Errorf("fleet does not conform to the %s topology (engines=%d)", topology, len(snapshot.Pods))
 	}
 	if err == nil {
 		fmt.Fprintln(output, "preflight passed; no production resources modified")
