@@ -699,6 +699,7 @@ async fn session(
         applied_version: shared.runtime.load().version,
         engine_version: ENGINE_VERSION.to_owned(),
         tls_fingerprint_sha256: cert_store.fingerprint().unwrap_or_default(),
+        ..Default::default()
     });
     if tx.send(EngineMessage { msg: Some(hello) }).await.is_err() {
         return stream_closed();

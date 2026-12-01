@@ -111,6 +111,7 @@ async fn respond(
         client: client.to_string(),
         message: raw.clone(),
         tsig_key: to_ascii(&key_wire),
+        ..Default::default()
     };
     match fwd.forward(req).await {
         None => (answer(wire::RCODE_SERVFAIL), UPDATE_FAILED),

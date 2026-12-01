@@ -516,6 +516,14 @@ One budget, `RecursionConfig.cache_max_bytes` (0 = 64 MiB, else 4 MiB..16 GiB), 
   `zonemd_error` (901), `ServerMessage.odoh_keys` (900). `OdohKeys` travel only on `Connect`, are
   held in engine memory and are never part of `ConfigSnapshot`, `config_versions` or `state_dir`.
   An engine treats `ZONEMD_VERIFY_UNSPECIFIED` as off.
+- Split DNS (per-client-network zone views): fields added to existing messages use 1400-1499 and
+  migrations use 01400-01499. `Hello.capabilities` (1400, value `split_dns.v1`),
+  `ConfigSnapshot.required_capabilities` (1400, set only when a split family exists),
+  `AuthZone.zone_id` (1400), `family_id` (1401), `view_name` (1402), `match_cidrs` (1403),
+  `config_revision` (1404), `transfer_bind_keys` (1405), `state` (1406, new enum `AuthViewState`),
+  `NotifyReceived.zone_id` (1400), `tsig_key` (1401), `config_revision` (1402),
+  `UpdateRequest.zone_id` (1400), `config_revision` (1401). Management always sets `zone_id`; old
+  engines ignore it and reject the duplicate origins of a split snapshot, so they fail closed.
 
 ## Management plane
 

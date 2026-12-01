@@ -71,6 +71,7 @@ pub fn handle_notify(
         source: client.to_string(),
         serial: serial.unwrap_or(0),
         has_serial: serial.is_some(),
+        ..Default::default()
     });
     reply(
         raw,
