@@ -485,3 +485,13 @@ Today the global filter drops a disabled category's lists, but policy groups tha
 **Decision (2026-12-01, owner):** disabling a category turns it off everywhere, including policy groups that select it; group selections are kept and take effect again on re-enable.
 
 **Decision (2026-12-01, owner, per issue):** #2, #6, #7, #8, #34, #38 and #39 stay open and are not built.
+
+## #69 follow-up: group-only categories (2026-12-01)
+
+The "off everywhere" decision makes `TestFilterCategories` fail: a policy group can no longer block with a category (e.g. gambling for a `kids` group) that is off for ungrouped clients. To use a category in a group it must be enabled globally, which applies it to every ungrouped client too.
+
+- Three states per category: Off (everywhere), Groups only (only groups that select it), Everyone (recommended)
+- Keep "off everywhere"; group-only categories are no longer possible (update the test)
+- Revert to the old rule (global switch = ungrouped clients only) and make the GUI show "off globally, on in N groups"
+
+**Decision (2026-12-01, owner):** three states per category: Off (everywhere), Groups only (only groups that select it), Everyone. Supersedes the earlier "off everywhere" answer.

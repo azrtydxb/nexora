@@ -925,6 +925,8 @@ spec:
               value: "true"
             - name: NEXORA_TRUSTED_PROXY_CIDRS
               value: 10.42.0.0/16
+            - name: NEXORA_REPOSITORY_URL
+              value: https://github.com/azrtydxb/nexora
           readinessProbe:
             httpGet: { path: /api/v1/health, port: http }
             periodSeconds: 5
