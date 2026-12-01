@@ -78,14 +78,13 @@ e2e/                                    Go end-to-end suite (`go test ./e2e/...`
   fixtures/cmd/nexora-fixture/          fixture upstream/blocklist/OIDC/HTTP servers
 bench/                                  dnsperf corpora, perfgate tool
 deploy/docker/                          engine.Dockerfile, mgmt.Dockerfile
-deploy/compose/                         docker-compose example
 deploy/helm/nexora/                     Helm chart
 deploy/helm/nexora-operator/            (M9) operator chart (CRDs in crds/, RBAC, leader election)
 deploy/operator/                        (M9) generated CRDs (crds/) and plain manifests (operator.yaml)
 operator/                               (M9) Go module `github.com/piwi3910/nexora/operator`: CRD types,
                                         nexora-operator manager, render, keys, API client, controllers
 deploy/kw/                              manifests for the kw test deployment
-deploy/deploytest/                      helm/compose/workflow/docs static tests
+deploy/deploytest/                      helm/workflow/docs static tests
 deploy/dev/                             dev toolbox image + pod
 .github/workflows/                      ci.yml, fuzz.yml, perf-gate.yml, images.yml
 ```
@@ -838,9 +837,6 @@ The build is embedded into `nexora-mgmt`.
   natively on `arc-azrtydxb` (arm64) and `arc-azrtydxb-amd64`
   (amd64), pushes by digest to `ant.azrty.com/oci-hosted/azrtydxb`, and merges
   digests into `:sha-<7>` (`:v*` on tags) plus `:main` on main.
-- `deploy/compose/` runs PostgreSQL, one mgmt, one engine (profile `engine`)
-  and an optional OpenTelemetry Collector (profile `otel`).
-- `scripts/compose-verify.sh <user@host>` runs the documented Compose install, backup and restore on a Docker host.
 - `deploy/helm/nexora`: mgmt Deployment (`migrate` init container), one
   engine workload per engine group (`DaemonSet` or `Deployment`, node
   selector, hostPath state), per-group DNS Service, or with `instances` one

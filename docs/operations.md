@@ -6,7 +6,6 @@ homelab host to an ISP fleet. The design behind it is in
 
 - [Overview](#overview)
 - [Install with Helm](#install-with-helm)
-- [Install with Docker Compose](#install-with-docker-compose)
 - [Install with the Kubernetes operator](#install-with-the-kubernetes-operator)
 - [First-run setup and access](#first-run-setup-and-access)
 - [Enrolling engines](#enrolling-engines)
@@ -73,7 +72,7 @@ flowchart LR
 | M2        | DoT, DoH and DoQ listeners with certificates pushed over the control stream, per-client policy groups chosen by source CIDR, safe search, custom rewrites, PROXY v2 on DoT/DoH                                                                                                     |
 | M3        | Iterative recursion from root hints, DNSSEC validation of recursive and forwarded answers (RFC 5011 trust anchors, negative trust anchors), forward zones, RPZ from files or AXFR/IXFR with TSIG                                                                                   |
 | M4        | Authoritative primary and secondary zones, AXFR/IXFR out with ACLs and TSIG, NOTIFY, RFC 2136 dynamic updates, BIND zone file import and export, online DNSSEC signing with key rollovers and CDS/CDNSKEY, key storage under a key-encryption key or in a PKCS#11 HSM              |
-| M5        | Engine groups with group-scoped configuration, canary rollouts with a health halt, rollback, fleet health, join tokens bound to groups, certificate renewal, rotation and revocation, release images, the Compose example and the Helm chart                                       |
+| M5        | Engine groups with group-scoped configuration, canary rollouts with a health halt, rollback, fleet health, join tokens bound to groups, certificate renewal, rotation and revocation, release images and the Helm chart                                                            |
 
 ### Ports
 
@@ -338,52 +337,6 @@ What the chart sets up:
   (`<prefix>-otelcol`) and points `NEXORA_OTLP_ENDPOINT` at it when
   `mgmt.otlpEndpoint` is empty; `metrics.serviceMonitor` and
   `metrics.prometheusRule`, see [Monitoring and alerts](#monitoring-and-alerts).
-
-## Install with Docker Compose
-
-`deploy/compose` runs PostgreSQL 17, a one-shot CA initialiser, migrations, one
-management plane, one engine (profile `engine`) and an optional OpenTelemetry
-Collector (profile `otel`). It suits a single host. The engine is Linux only.
-
-```sh
-cd deploy/compose
-cp .env.example .env                                   # set NEXORA_TAG (and NEXORA_REGISTRY)
-openssl rand -hex 24 > secrets/postgres-password
-printf 'postgres:5432:nexora:nexora:%s\n' "$(cat secrets/postgres-password)" > secrets/pgpass
-chmod 0644 secrets/postgres-password secrets/pgpass    # read by the postgres and nexora-mgmt users
-docker compose up -d                                   # postgres, CA, migrations, mgmt
-docker compose logs mgmt | grep "setup token"          # complete /setup at NEXORA_PUBLIC_URL
-docker compose run --rm -T mgmt join-token create --engine-group default --ttl 1h > secrets/join-token
-docker compose --profile engine up -d
-docker compose --profile otel up -d                    # optional collector (otel-collector.yaml)
-```
-
-- `.env` settings: `NEXORA_TAG`, `NEXORA_REGISTRY`, `NEXORA_PUBLIC_URL`
-  (default `http://localhost:8080`), `NEXORA_PUBLIC_HOST` (added to the gRPC
-  certificate), `NEXORA_SECURE_COOKIES` (`false` because the example serves
-  plain HTTP; set `true` behind an HTTPS reverse proxy),
-  `NEXORA_DNS_PORT`, `NEXORA_HTTP_PORT`, `NEXORA_GRPC_PORT`,
-  `NEXORA_METRICS_PORT`, `NEXORA_ENGINE_NODE_NAME`, `NEXORA_OTLP_ENDPOINT`
-  (for the bundled collector: `http://otel-collector:4317`).
-- The CA lives in the volume `ca`, the database in `pgdata`, the engine state
-  in `enginestate`. Back up `ca` together with the database.
-- The collector in `deploy/compose/otel-collector.yaml` only prints what it
-  receives (`debug` exporter). Replace the exporters to send data to a real
-  backend. With the built-in query log, engines send query logs to the
-  management plane, so the collector receives the engines' OTLP metrics
-  (every 15 seconds) and traces only.
-- Hosts that cannot pull from the registry (for example one whose certificate
-  the Docker daemon does not trust): on a machine that can, run
-  `crane pull --platform linux/<arch> <registry>/nexora-mgmt:<tag> mgmt.tar`,
-  copy the file and run `docker load < mgmt.tar` on the host; the same for
-  `nexora-engine`. Set `NEXORA_REGISTRY` to the `<registry>` the images were
-  pulled as, since `docker load` keeps that name.
-- Engines on other hosts use the same `engine.toml` with
-  `management_urls = ["https://<NEXORA_PUBLIC_HOST>:9443"]`, a unique
-  `node_name` and their own join token.
-- The example is checked statically (`TestComposeExample`) and run for real on
-  a Docker host with `scripts/compose-verify.sh user@host` (last verified on
-  novanas, x86_64, Docker 29.4.1, Compose v5.1.3).
 
 ## Install with the Kubernetes operator
 
@@ -757,9 +710,6 @@ created; if that log is gone, create the admin directly:
 ```sh
 kubectl -n nexora exec -i deploy/nexora-mgmt -c mgmt -- /nexora-mgmt user create --admin \
   --username admin --email admin@example.net --password-file /dev/stdin < admin-password.txt
-# Compose
-docker compose run --rm -T mgmt user create --admin \
-  --username admin --email admin@example.net --password-file /dev/stdin < admin-password.txt
 ```
 
 Access control:
@@ -1057,8 +1007,7 @@ from superseded streams. Those paths can still produce effects after a reconnect
 an all-replica upgrade is necessary but does not close these remaining gaps.
 
 1. Back up PostgreSQL, the CA and the KEK (next section).
-2. `helm upgrade` with the new `image.tag` (Compose: change `NEXORA_TAG` and
-   `docker compose up -d`). Every mgmt pod runs `nexora-mgmt migrate` in its
+2. `helm upgrade` with the new `image.tag`. Every mgmt pod runs `nexora-mgmt migrate` in its
    init container, and `serve` migrates again on start. Migrations take the
    PostgreSQL advisory lock `hashtext('nexora:migrate')`, so instances never
    migrate concurrently. Management pods roll with the PodDisruptionBudget
@@ -1079,15 +1028,15 @@ the pre-upgrade backup with the previous image.
 
 ### What state lives where
 
-| State                                                                                                         | Where                                    | Back up?                                           |
-| ------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | -------------------------------------------------- |
-| Configuration, versions and snapshots, users, API tokens, audit, engine records, rollouts, zones, sealed keys | PostgreSQL                               | yes, on a schedule and before upgrades             |
-| Engine CA (`ca.crt`, `ca.key`)                                                                                | secret `nexora-ca` / Compose volume `ca` | yes, offline; losing it means re-enrolling engines |
-| Key-encryption key                                                                                            | secret `nexora-kek` / file               | yes, separately from the database                  |
-| HSM keys                                                                                                      | the PKCS#11 token                        | per the HSM vendor                                 |
-| DNS serving certificate, OIDC client secret, OpenSearch password                                              | files or secrets you provide             | as your certificate process requires               |
-| Built-in query log                                                                                            | memory of each mgmt instance             | not persisted                                      |
-| Engine identity and last snapshot                                                                             | engine `state_dir`                       | optional; a lost state dir means enrolling again   |
+| State                                                                                                         | Where                        | Back up?                                           |
+| ------------------------------------------------------------------------------------------------------------- | ---------------------------- | -------------------------------------------------- |
+| Configuration, versions and snapshots, users, API tokens, audit, engine records, rollouts, zones, sealed keys | PostgreSQL                   | yes, on a schedule and before upgrades             |
+| Engine CA (`ca.crt`, `ca.key`)                                                                                | secret `nexora-ca`           | yes, offline; losing it means re-enrolling engines |
+| Key-encryption key                                                                                            | secret `nexora-kek` / file   | yes, separately from the database                  |
+| HSM keys                                                                                                      | the PKCS#11 token            | per the HSM vendor                                 |
+| DNS serving certificate, OIDC client secret, OpenSearch password                                              | files or secrets you provide | as your certificate process requires               |
+| Built-in query log                                                                                            | memory of each mgmt instance | not persisted                                      |
+| Engine identity and last snapshot                                                                             | engine `state_dir`           | optional; a lost state dir means enrolling again   |
 
 The engine `state_dir` contains `identity/` (`cert.pem`, `key.pem`, `ca.pem`,
 `engine_id`; `identity.new` and `identity.old` appear briefly during
@@ -1121,17 +1070,11 @@ Under the operator, stop the operator first
 start it again afterwards: it would otherwise scale the management plane back
 up during the restore.
 
-### Plain PostgreSQL and Compose
+### Plain PostgreSQL
 
 ```sh
 pg_dump -Fc -d "$NEXORA_DATABASE_URL" > nexora-backup.dump
 pg_restore --clean --if-exists -d "$NEXORA_DATABASE_URL" nexora-backup.dump   # with every mgmt instance stopped
-
-# Compose
-docker compose exec -T postgres pg_dump -U nexora -Fc nexora > nexora-backup.dump
-docker compose stop mgmt
-docker compose exec -T postgres pg_restore -U nexora --clean --if-exists -d nexora < nexora-backup.dump
-docker compose start mgmt
 ```
 
 ### Engines ahead of a restored database
@@ -1146,7 +1089,6 @@ report. Resuming rollouts publishes one version, and it needs the group paused:
 ```sh
 # as many times as needed, until GET /api/v1/config-versions?limit=1 is above the engines' version
 psql "$NEXORA_DATABASE_URL" -c "update engine_groups set rollouts_paused = true where name = 'default';"
-# Compose: docker compose exec -T postgres psql -U nexora -d nexora -c "update engine_groups set rollouts_paused = true where name = 'default';"
 curl -fsS -X POST -H "Authorization: Bearer $NEXORA_TOKEN" \
   https://nexora.example.net/api/v1/engine-groups/00000000-0000-0000-0000-000000000001/resume-rollouts
 ```

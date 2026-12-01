@@ -15,7 +15,7 @@ func TestOperationsDoc(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, h := range []string{
-		"## Install with Helm", "## Install with Docker Compose", "## Upgrade", "## Backup and restore PostgreSQL",
+		"## Install with Helm", "## Upgrade", "## Backup and restore PostgreSQL",
 		"## Engine groups and staged rollouts", "## Engine lifecycle", "## Monitoring and alerts", "## kw deployment",
 		"## Install with the Kubernetes operator", "## PostgreSQL high availability and backups",
 	} {
@@ -27,7 +27,7 @@ func TestOperationsDoc(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"## Quick start", "docs/operations.md", "docs/architecture.md", "deploy/helm/nexora", "deploy/compose"} {
+	for _, want := range []string{"## Quick start", "docs/operations.md", "docs/architecture.md", "deploy/helm/nexora", "deploy/helm/nexora-operator"} {
 		if !strings.Contains(string(readme), want) {
 			t.Errorf("README.md lacks %q", want)
 		}
