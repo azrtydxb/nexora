@@ -86,7 +86,7 @@ export function EnginesPage() {
     <>
       <PageHeader
         title="Engines"
-        description="The DNS engines enrolled with this management plane, the engine groups they belong to and how each group's configuration rolls out."
+        description="The DNS servers that answer your clients, the groups they belong to and how each group's configuration rolls out."
         actions={
           canCreateGroup && (
             <Button

@@ -444,3 +444,64 @@ On #74 two checks fail exactly as on main and are unrelated to the PR: `operator
 - Hold #74
 
 **Decision (2026-10-09, owner):** fix operator and e2e on main first, then merge #74.
+
+## Releasing the kw deploy lock left by a pre-flight failure (2026-10-10)
+
+`scripts/kw-deploy.sh` failed in topology inspection (stale kube-vip check, fixed in #77) and kept `nexora/nexora-deploy-lock` (owner ME4HW4JWEKCM4IULFZP6U4BLM7). run.go confirms the failure came from `s.inspect` before any enroll/apply/support step; nothing rolled and DNS sampled healthy. There is no sanctioned release path: Release needs the dead run's owner token, Acquire forbids takeover, and the docs give no command.
+
+- Clear `data.owner` to "" by hand once, now, then deploy and verify (recommended)
+- Add a `kw-rollout release-lock` subcommand (requires a typed confirmation and refuses unless the last run failed in inspect) in a PR first, then use it
+- Both: clear it now, and add the subcommand afterwards for next time
+
+**Decision (2026-10-10, owner):** clear the owner by hand now, deploy and verify, then add a guarded release-lock subcommand.
+
+## Finishing the half-done kw engine rollout (2026-10-10)
+
+The deploy of 8e269ad applied support and the frozen stage, rolled mgmt (query-log fix verified: 6/6 searches 200, cold 0.59 s) and engine-a, then stopped at the engine-a health gate: "engine 1bb249f7 identity, connection or status is unhealthy". A minute later all four engines report connected/current at config 1473 and DNS sampled 316/316 healthy, so the gate most likely ran while engine-a reconnected to the mgmt pods that restarted in the same minute. engine-b/c/d DaemonSets carry the new image but their pods are still the old ones; the lock is retained again.
+
+- Clear the lock owner the same guarded way and re-run kw-deploy.sh --skip-build to finish b/c/d (recommended)
+- Wait for the release-lock subcommand PR to merge, then use it and re-run
+- Leave engine-b/c/d on the old image for now
+
+**Decision (2026-10-10, owner):** clear the lock and re-run to finish engine-b/c/d (done with the new release-lock command from #78).
+
+## Scope of "fix all gh issues" vs the pending-decision issues (2026-12-01)
+
+Seven open issues carry `pending-decision` and the roadmap says not to implement them: #2, #6, #7, #8 (performance proof on x86 reference hardware and a load host), #34 (DHCP server), #38 (deb/rpm packages), #39 (release tarballs).
+
+- Leave them open and untouched; fix everything else (recommended)
+- Build #38/#39 packaging too, keep #2/#6/#7/#8 (need hardware) and #34 (DHCP) open
+- Close the hardware/DHCP ones as won't-do, build the packaging ones
+
+**Answer (2026-12-01, owner):** ask per issue.
+
+## What disabling a filter category means for policy groups that select it (#69) (2026-12-01)
+
+Today the global filter drops a disabled category's lists, but policy groups that select the category keep them in effect, while the GUI shows the category as disabled.
+
+- Disabling a category turns it off everywhere, including groups that select it; group selections are kept and come back on re-enable (recommended)
+- Global disable only affects clients with no group; the GUI shows "still active in N groups" and the operator removes it from those groups
+
+**Decision (2026-12-01, owner):** disabling a category turns it off everywhere, including policy groups that select it; group selections are kept and take effect again on re-enable.
+
+**Decision (2026-12-01, owner, per issue):** #2, #6, #7, #8, #34, #38 and #39 stay open and are not built.
+
+## #69 follow-up: group-only categories (2026-12-01)
+
+The "off everywhere" decision makes `TestFilterCategories` fail: a policy group can no longer block with a category (e.g. gambling for a `kids` group) that is off for ungrouped clients. To use a category in a group it must be enabled globally, which applies it to every ungrouped client too.
+
+- Three states per category: Off (everywhere), Groups only (only groups that select it), Everyone (recommended)
+- Keep "off everywhere"; group-only categories are no longer possible (update the test)
+- Revert to the old rule (global switch = ungrouped clients only) and make the GUI show "off globally, on in N groups"
+
+**Decision (2026-12-01, owner):** three states per category: Off (everywhere), Groups only (only groups that select it), Everyone. Supersedes the earlier "off everywhere" answer.
+
+## Merging the 2026-12-01 fix PRs and deploying to kw (2026-12-01)
+
+PRs #101 (kwrollout flake), #102 (M6 polish), #103 (#100 race NXDOMAIN), #104 (#68, #69 three modes) and #105 (decision-cache test flake) are green on the full CI tier, except #102, whose only red job was the flake #105 fixes. #54, #55, #56, #64, #65 and #67 can only close after a kw check, and #100 only helps once deployed.
+
+- Squash-merge all five, then kw-deploy.sh with the DNS probe and kw-acceptance.sh, rolling back on any lost query (recommended)
+- Merge only; deploy later
+- Hold everything for review
+
+**Decision (2026-12-01, owner):** squash-merge all five, deploy to kw with the DNS probe, run acceptance, roll back on any lost query.

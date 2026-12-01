@@ -38,6 +38,13 @@ test("page headers use operator wording", async ({ page }) => {
     expect(text, path).not.toContain("management plane");
     expect(text, path).not.toMatch(/\bengines?\b/);
   }
+  // The Engines pages may say "engine", but not talk about the management plane.
+  await page.goto("/engines");
+  const engines = page.locator("main h1").first();
+  await expect(engines).toBeVisible();
+  expect(
+    (await engines.locator("xpath=..").innerText()).toLowerCase(),
+  ).not.toContain("management plane");
   await page.goto("/filtering");
   await expect(
     page.getByText("Block unwanted domains by subscribing to blocklists"),

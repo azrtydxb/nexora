@@ -88,14 +88,29 @@ test("operator enables categories, toggles a source and acknowledges the OISD no
   await notice.getByRole("button", { name: "Cancel" }).click();
   await expect(notice).toBeHidden();
   await expect(adsEveryone()).not.toBeChecked();
+
+  // The notice also triggers from the source toggle (#62). With OISD switched off, enabling the
+  // category needs no acknowledgement; switching OISD on afterwards does.
+  const oisd = () => page.getByTestId("source-toggle-oisd-big");
+  await oisd().click();
+  await expect(oisd()).not.toBeChecked();
   await adsEveryone().click();
-  await page
-    .getByRole("dialog", { name: "License notice" })
-    .getByRole("button", { name: "Acknowledge and enable" })
-    .click();
+  await expect(notice).toBeHidden();
+  await expect(adsEveryone()).toBeChecked();
+  await oisd().click();
+  await expect(notice).toContainText(
+    "OISD lists are not free for commercial use",
+  );
+  await notice.getByRole("button", { name: "Cancel" }).click();
+  await expect(notice).toBeHidden();
+  await expect(oisd()).not.toBeChecked();
+  await oisd().click();
+  await notice.getByRole("button", { name: "Acknowledge and enable" }).click();
+  await expect(oisd()).toBeChecked();
   await expect(adsEveryone()).toBeChecked();
   await page.reload();
   await expect(adsEveryone()).toBeChecked();
+  await expect(oisd()).toBeChecked();
 });
 
 test("viewer sees the catalog read-only", async ({ page }) => {
