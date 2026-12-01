@@ -134,6 +134,11 @@ func managementJSON(ctx context.Context, client *http.Client, endpoint string, o
 	}
 	const maxBody = 2 << 20
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxBody+1))
+	// A cancelled body read can end in a clean EOF on a truncated body; report the
+	// cancellation, not the truncated JSON it leaves behind.
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return fmt.Errorf("management health request: %w", ctxErr)
+	}
 	if err != nil {
 		return err
 	}
