@@ -123,6 +123,7 @@ func (s *Server) Connect(stream controlv1.EngineControl_ConnectServer) error {
 	}
 	sub := newSubscriber(id, hello.AppliedVersion)
 	sub.certificateSerial = serial
+	sub.capabilities = hello.Capabilities
 	sub.workers = newStreamWorkers()
 	defer s.hub.unregisterConnection(sub, func() {
 		dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -135,14 +136,15 @@ func (s *Server) Connect(stream controlv1.EngineControl_ConnectServer) error {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		return s.st.InTx(ctx, func(tx pgx.Tx) error {
-			if _, err := tx.Exec(ctx, "insert into instances(id) values ($1) on conflict do nothing", s.instanceID); err != nil {
+			if _, err := tx.Exec(ctx, "insert into instances(id, capabilities) values ($1, $2) on conflict do nothing", s.instanceID, ManagementCapabilities); err != nil {
 				return err
 			}
 			_, err := tx.Exec(ctx, `update engines set
 			node_name = case when $2 ~ '^[a-z0-9-]{1,63}$' then $2 else node_name end,
 			engine_version = case when $3 <> '' then $3 else engine_version end,
-			connected_instance = $4, connection_session = $5, last_seen_at = now()
-			where id = $1`, id, hello.NodeName, hello.EngineVersion, s.instanceID, sub.sessionID)
+			connected_instance = $4, connection_session = $5, last_seen_at = now(),
+			capabilities = $6
+			where id = $1`, id, hello.NodeName, hello.EngineVersion, s.instanceID, sub.sessionID, normalizeCapabilities(hello.Capabilities))
 			if err != nil {
 				return err
 			}
