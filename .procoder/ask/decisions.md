@@ -495,3 +495,11 @@ The "off everywhere" decision makes `TestFilterCategories` fail: a policy group 
 - Revert to the old rule (global switch = ungrouped clients only) and make the GUI show "off globally, on in N groups"
 
 **Decision (2026-12-01, owner):** three states per category: Off (everywhere), Groups only (only groups that select it), Everyone. Supersedes the earlier "off everywhere" answer.
+
+## Merging the 2026-12-01 fix PRs and deploying to kw (2026-12-01)
+
+PRs #101 (kwrollout flake), #102 (M6 polish), #103 (#100 race NXDOMAIN), #104 (#68, #69 three modes) and #105 (decision-cache test flake) are green on the full CI tier, except #102, whose only red job was the flake #105 fixes. #54, #55, #56, #64, #65 and #67 can only close after a kw check, and #100 only helps once deployed.
+
+- Squash-merge all five, then kw-deploy.sh with the DNS probe and kw-acceptance.sh, rolling back on any lost query (recommended)
+- Merge only; deploy later
+- Hold everything for review
