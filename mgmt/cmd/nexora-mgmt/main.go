@@ -530,8 +530,7 @@ func buildQueryLog(cfg config.Config) (backend querylog.Backend, builtin *queryl
 // queryLogToManagement reports whether engines send their query logs to the management plane.
 func queryLogToManagement(cfg config.Config) bool { return cfg.QueryLogBackend == "builtin" }
 
-// splitDNSGate adapts control.SplitDNSCompatible to the zone service's capability gate. The
-// missing capabilities travel in Reason as "missing a,b"; the API turns them back into a list.
+// splitDNSGate adapts control.SplitDNSCompatible to the zone service's capability gate.
 func splitDNSGate(ctx context.Context, tx pgx.Tx, engineGroupID *uuid.UUID) ([]zone.Blocker, error) {
 	bs, err := control.SplitDNSCompatible(ctx, tx, engineGroupID)
 	if err != nil {
@@ -539,7 +538,7 @@ func splitDNSGate(ctx context.Context, tx pgx.Tx, engineGroupID *uuid.UUID) ([]z
 	}
 	out := make([]zone.Blocker, 0, len(bs))
 	for _, b := range bs {
-		out = append(out, zone.Blocker{Kind: b.Kind, ID: b.ID, Name: b.Name, Reason: "missing " + strings.Join(b.Missing, ",")})
+		out = append(out, zone.Blocker{Kind: b.Kind, ID: b.ID, Name: b.Name, Missing: b.Missing})
 	}
 	return out, nil
 }

@@ -101,10 +101,11 @@ var ErrSplitFamily = errors.New("zone family has named views; the name does not 
 // Blocker is one reason split DNS cannot be activated: an engine or management instance that
 // lacks the capability, including ones whose capability is unknown.
 type Blocker struct {
-	Kind   string `json:"kind"` // "engine", "instance" or "gate"
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Reason string `json:"reason"`
+	Kind    string   `json:"kind"` // "engine", "instance" or "gate"
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Missing []string `json:"missing,omitempty"` // capabilities the blocker lacks
+	Reason  string   `json:"reason"`
 }
 
 // IncompatibleError is the ErrSplitDNSIncompatible a refused activation returns, listing the

@@ -39,14 +39,13 @@ func zoneViewListOut(f *zone.Family) ZoneViewList {
 	return out
 }
 
-// splitBlockersOut renders capability blockers. The service reports what a blocker lacks in
-// Reason as "missing a,b" (see the capability gate adapter in main).
+// splitBlockersOut renders capability blockers.
 func splitBlockersOut(bs []zone.Blocker) []SplitDNSBlocker {
 	out := make([]SplitDNSBlocker, 0, len(bs))
 	for _, b := range bs {
-		missing := []string{}
-		if rest, ok := strings.CutPrefix(b.Reason, "missing "); ok {
-			missing = strings.Split(rest, ",")
+		missing := b.Missing
+		if missing == nil {
+			missing = []string{}
 		}
 		var reason *string
 		if b.Reason != "" {
