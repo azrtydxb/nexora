@@ -12,17 +12,19 @@ fn allowed_hits_carry_list_and_rule_through_the_decision_cache() {
         ("block-1", false, &["ads.example.test"]),
         ("allow-1", true, &["ok.ads.example.test"]),
     ]);
-    let cache = DecisionCache::new(16);
+    // One cache per name: a small direct-mapped cache with random hash keys can put two names in
+    // one slot, and then the second round would miss for reasons unrelated to attribution.
+    let (block_cache, allow_cache) = (DecisionCache::new(16), DecisionCache::new(16));
     let blocked = domain_to_wire(b"x.ads.example.test").unwrap();
     let allowed = domain_to_wire(b"www.ok.ads.example.test").unwrap();
     for round in 0..2 {
-        match cache.decide(&view, &blocked) {
+        match block_cache.decide(&view, &blocked) {
             FilterDecision::Blocked(ListHit { offset, .. }) => {
                 assert_eq!(offset, 2, "round {round}: suffix after \\x01x")
             }
             other => panic!("round {round}: {other:?}"),
         }
-        match cache.decide(&view, &allowed) {
+        match allow_cache.decide(&view, &allowed) {
             FilterDecision::Allowed(hit) => {
                 assert_eq!(hit.offset, 4, "round {round}: suffix after \\x03www");
                 assert_eq!(
@@ -33,7 +35,16 @@ fn allowed_hits_carry_list_and_rule_through_the_decision_cache() {
             other => panic!("round {round}: {other:?}"),
         }
     }
-    assert!(cache.hits() >= 2, "second round came from the cache");
+    assert_eq!(
+        block_cache.hits(),
+        1,
+        "second blocked round came from the cache"
+    );
+    assert_eq!(
+        allow_cache.hits(),
+        1,
+        "second allowed round came from the cache"
+    );
 }
 
 #[test]

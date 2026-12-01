@@ -505,3 +505,19 @@ PRs #101 (kwrollout flake), #102 (M6 polish), #103 (#100 race NXDOMAIN), #104 (#
 - Hold everything for review
 
 **Decision (2026-12-01, owner):** squash-merge all five, deploy to kw with the DNS probe, run acceptance, roll back on any lost query.
+
+## kw: four engines to two (2026-12-01)
+
+The owner asked to run two engines instead of four on kw. The two-engine topology is already the base `deploy/kw/values-kw.yaml` (a on master-12 behind .136, b on master-13 behind .139); c and d come from the `values-pairs.yaml` overlay. Both VIPs are announced from master-11 today (where c and d run), so the Cilium announcer policies (internal-lab) must drop master-11 first, one VIP at a time; each move leaves that IP unannounced for up to the lease time (about 15 s), and clients fall back to the other IP. `kw-deploy.sh`/`kw-rollout` and `kw-acceptance.sh` require exactly four engines.
+
+Tooling:
+- Make two engines the kw default: kw-deploy.sh does a guarded helm upgrade (surge rollout, DNS probe, rollback on failure); keep the paired four-engine mode behind a flag (recommended)
+- Make two engines the kw default and remove the paired four-engine tooling and values-pairs.yaml
+
+VIP move:
+- Accept a short per-IP blip, one IP at a time (recommended)
+- Hold the change for a maintenance window you pick
+
+**Decision (2026-12-01, owner):** two engines become the kw default, with the paired four-engine mode kept behind a flag; move the VIPs now, one IP at a time.
+
+**Done (2026-12-01):** both VIP announcer policies now name only the engine's node (internal-lab PR #24); applied live one VIP at a time with a 5 q/s probe per IP: 0 lost queries.

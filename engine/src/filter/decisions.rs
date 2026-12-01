@@ -147,6 +147,15 @@ impl DecisionCache {
             ^ fold(w[4] ^ k[4], w[5] ^ k[5] ^ len as u64)
     }
 
+    /// The slot index and tag of a name's hash.
+    #[inline(always)]
+    fn slot(&self, hash: u64) -> (usize, u8) {
+        (
+            (hash ^ hash >> 32) as usize & self.mask,
+            (hash >> 56) as u8 | 1,
+        )
+    }
+
     /// `view.decide(name_wire)`, answered from the cache when this worker decided the same name
     /// under the same view owner before. Allocation- and lock-free.
     #[inline]
@@ -157,9 +166,7 @@ impl DecisionCache {
             return uncached(view, name_wire);
         }
         let words = name_words(name_wire);
-        let hash = self.hash(&words, len);
-        let at = (hash ^ hash >> 32) as usize & self.mask;
-        let tag = (hash >> 56) as u8 | 1;
+        let (at, tag) = self.slot(self.hash(&words, len));
         if self.tags[at].get() != tag {
             return self.miss(at, tag, owner, words, view, name_wire);
         }
@@ -258,8 +265,24 @@ mod tests {
     fn repeated_names_are_answered_from_the_cache() {
         let idx = index(b"ads.test\n", b"ok.ads.test\n");
         let view = idx.view(&[0], &[1]);
-        let cache = DecisionCache::new(64);
         let names = ["x.ads.test", "ok.ads.test", "clean.test"];
+        // The hash keys are random, so two of the names can share a slot of a small direct-mapped
+        // cache and evict each other; take keys that give each name its own slot.
+        let cache = loop {
+            let cache = DecisionCache::new(64);
+            let mut slots: Vec<usize> = names
+                .iter()
+                .map(|n| {
+                    let wire = w(n);
+                    cache.slot(cache.hash(&name_words(&wire), wire.len())).0
+                })
+                .collect();
+            slots.sort_unstable();
+            slots.dedup();
+            if slots.len() == names.len() {
+                break cache;
+            }
+        };
         let first: Vec<_> = names.iter().map(|n| cache.decide(&view, &w(n))).collect();
         let before = cache.hits();
         let again: Vec<_> = names.iter().map(|n| cache.decide(&view, &w(n))).collect();
