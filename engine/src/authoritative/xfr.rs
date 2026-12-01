@@ -4,7 +4,7 @@
 
 use super::msg::Question;
 use super::name::lowercase_into;
-use super::set::AuthSet;
+use super::set::{AuthSet, Family};
 use super::writer::{Section, Writer};
 use super::zone::{DeltaRecords, OwnedRecord, Zone};
 use super::{T_AXFR, T_SOA};
@@ -46,20 +46,24 @@ fn serial_less(a: u32, b: u32) -> bool {
     (a < b && b - a < HALF) || (a > b && a - b > HALF)
 }
 
-/// The hosted zone whose origin is the question name.
-fn find_zone(set: &AuthSet, q: &Question<'_>) -> Result<Arc<Zone>, u8> {
+/// The hosted family whose origin is the question name.
+fn find_family<'a>(set: &'a AuthSet, q: &Question<'_>) -> Result<&'a Family, u8> {
     let mut buf = [0u8; 255];
     let lower = lowercase_into(q.qname, &mut buf);
-    match set.family(lower).map(|f| &f.default) {
-        Some(z) if q.qclass == CLASS_IN => {
-            if z.expired {
-                Err(RCODE_SERVFAIL)
-            } else {
-                Ok(z.clone())
-            }
-        }
+    match set.family(lower) {
+        Some(f) if q.qclass == CLASS_IN => Ok(f),
         _ => Err(RCODE_NOTAUTH),
     }
+}
+
+/// The one view of `family` whose transfer bindings list `key` (a lowercase wire name). More than
+/// one (a configuration management rejects) selects nothing: no view is ever guessed.
+pub(super) fn bound_view<'a>(family: &'a Family, key: &[u8]) -> Option<&'a Arc<Zone>> {
+    let mut hits = family
+        .views()
+        .filter(|z| z.transfer_bind_keys.iter().any(|k| **k == *key));
+    let first = hits.next()?;
+    hits.next().is_none().then_some(first)
 }
 
 fn has_soa(records: &[OwnedRecord]) -> bool {
@@ -105,9 +109,11 @@ fn plan_transfer(zone: Arc<Zone>, q: &Question<'_>, tcp: bool) -> Plan {
 }
 
 /// Authorises an AXFR/IXFR `q` (raw message `raw`) from `client` and plans the response. Order:
-/// zone hosted at the question name (NOTAUTH), not expired (SERVFAIL), client inside the
-/// transfer ACL (REFUSED), TSIG (a failure answers with the TSIG error; the zone's key required
-/// and missing or different: REFUSED), AXFR over UDP (FORMERR).
+/// zone hosted at the question name (NOTAUTH); for a split family the view the request's TSIG key
+/// is bound to (a TSIG failure answers with the TSIG error; unsigned or an unbound key: REFUSED;
+/// the source address never selects a view); view unavailable or expired (SERVFAIL); client
+/// inside the view's transfer ACL (REFUSED); TSIG (a failure answers with the TSIG error; the
+/// view's key required and missing or different: REFUSED); AXFR over UDP (FORMERR).
 pub fn authorize_and_plan(
     rt: &Runtime,
     ring: &KeyRing,
@@ -122,10 +128,31 @@ pub fn authorize_and_plan(
         Ok(Verified::Signed { key, request_mac }) => Some((key.clone(), request_mac.clone())),
         _ => None,
     };
-    let zone = match find_zone(&rt.auth, q) {
-        Ok(z) => z,
+    let family = match find_family(&rt.auth, q) {
+        Ok(f) => f,
         Err(rcode) => return (Plan::Refused(rcode), signing),
     };
+    let verified = match verified {
+        Err(failure) if family.is_split() => return (Plan::TsigError(failure), None),
+        v => v,
+    };
+    let zone = if family.is_split() {
+        // The key is the only selector: a source address is routing policy, not authentication.
+        match &verified {
+            Err(_) => return (Plan::Refused(RCODE_REFUSED), None),
+            Ok(Verified::Unsigned) => return (Plan::Refused(RCODE_REFUSED), None),
+            Ok(Verified::Signed { key, .. }) => match bound_view(family, &key.lower_wire_name()) {
+                Some(z) => z,
+                None => return (Plan::Refused(RCODE_REFUSED), signing),
+            },
+        }
+    } else {
+        &family.default
+    };
+    if zone.must_servfail() {
+        return (Plan::Refused(RCODE_SERVFAIL), signing);
+    }
+    let zone = zone.clone();
     if !zone.transfer_allow.iter().any(|n| n.contains(&client)) {
         return (Plan::Refused(RCODE_REFUSED), signing);
     }
@@ -147,12 +174,13 @@ pub fn authorize_and_plan(
     (plan_transfer(zone, q, tcp), signing)
 }
 
-/// The plan logic with an open ACL, no TSIG requirement and TCP.
+/// The plan logic on the default view with an open ACL, no TSIG requirement and TCP.
 #[cfg(test)]
 pub fn plan_for_tests(set: &AuthSet, raw: &[u8]) -> Plan {
     let q = Question::parse(raw).expect("test query parses");
-    match find_zone(set, &q) {
-        Ok(z) => plan_transfer(z, &q, true),
+    match find_family(set, &q) {
+        Ok(f) if f.default.must_servfail() => Plan::Refused(RCODE_SERVFAIL),
+        Ok(f) => plan_transfer(f.default.clone(), &q, true),
         Err(rcode) => Plan::Refused(rcode),
     }
 }

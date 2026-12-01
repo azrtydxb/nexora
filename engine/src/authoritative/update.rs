@@ -6,7 +6,8 @@ use super::T_SOA;
 use super::msg::{OPCODE_UPDATE, Question};
 use super::name::{lowercase_into, to_ascii};
 use super::notify_in::reply;
-use super::set::AuthSet;
+use super::set::{AuthSet, Family};
+use super::zone::Zone;
 use crate::proto;
 use crate::runtime::Runtime;
 use crate::tsig::{self, KeyRing, Verified};
@@ -62,6 +63,25 @@ pub async fn handle_update_with_set(
     respond(raw, client, &set, &ring, &*fwd, now).await.0
 }
 
+/// The view of a split `family` an UPDATE signed with `key` (lowercase wire name) is pinned to:
+/// the only view listing it as an UPDATE key, or, when several do, the only one of those it is
+/// also bound to for transfers. Anything else selects nothing.
+fn pinned_view<'a>(family: &'a Family, key: &[u8]) -> Option<&'a Arc<Zone>> {
+    let listed = |z: &&Arc<Zone>| z.update_keys.iter().any(|k| **k == *key);
+    let mut hits = family.views().filter(listed);
+    let first = hits.next()?;
+    let Some(second) = hits.next() else {
+        return Some(first);
+    };
+    let both = [first, second]
+        .into_iter()
+        .chain(hits)
+        .filter(|z| z.transfer_bind_keys.iter().any(|k| **k == *key));
+    let mut both = both;
+    let one = both.next()?;
+    both.next().is_none().then_some(one)
+}
+
 async fn respond(
     raw: Vec<u8>,
     client: SocketAddr,
@@ -88,8 +108,21 @@ async fn respond(
     let answer = |rcode: u8| reply(&raw, &q, FLAG_QR, rcode, signing, now);
     let mut buf = [0u8; 255];
     let zname = lowercase_into(q.qname, &mut buf);
-    let Some(zone) = set.family(zname).map(|f| &f.default) else {
+    let Some(family) = set.family(zname) else {
         return (answer(wire::RCODE_NOTAUTH), UPDATE_REFUSED);
+    };
+    let zone = if family.is_split() {
+        // Pinned by the verified key alone, never by source address: the view whose UPDATE keys
+        // list it (bindings break a tie). Unsigned, unbound or ambiguous: refused.
+        let Some(key) = key.as_deref() else {
+            return (answer(wire::RCODE_REFUSED), UPDATE_REFUSED);
+        };
+        match pinned_view(family, &key.lower_wire_name()) {
+            Some(z) => z,
+            None => return (answer(wire::RCODE_REFUSED), UPDATE_REFUSED),
+        }
+    } else {
+        &family.default
     };
     if zone
         .update_allow
@@ -105,13 +138,24 @@ async fn respond(
     if zone.secondary || !zone.update_keys.iter().any(|k| **k == key_wire[..]) {
         return (answer(wire::RCODE_REFUSED), UPDATE_REFUSED);
     }
+    if zone.must_servfail() {
+        return (answer(wire::RCODE_SERVFAIL), UPDATE_REFUSED);
+    }
+    let legacy = zone.ident.is_legacy();
     let req = proto::UpdateRequest {
         request_id: hex::encode(rand::random::<[u8; 16]>()),
         zone: to_ascii(zname),
         client: client.to_string(),
         message: raw.clone(),
         tsig_key: to_ascii(&key_wire),
-        ..Default::default()
+        // Management applies the UPDATE to exactly this view and rejects it when the
+        // configuration revision has moved since.
+        zone_id: if legacy {
+            String::new()
+        } else {
+            zone.ident.zone_id.to_string()
+        },
+        config_revision: zone.ident.config_revision,
     };
     match fwd.forward(req).await {
         None => (answer(wire::RCODE_SERVFAIL), UPDATE_FAILED),
