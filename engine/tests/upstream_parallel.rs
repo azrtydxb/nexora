@@ -169,3 +169,84 @@ async fn parallel_max_limits_to_lowest_rtt() {
     })
     .await;
 }
+
+fn two_way(specs: Vec<UpstreamSpec>) -> UpstreamSet {
+    UpstreamSet::new(specs, Strategy::Parallel { max: 0 }, None)
+}
+
+/// A fast wrong NXDOMAIN (a filtering resolver) must lose to a slightly slower NOERROR.
+#[tokio::test(flavor = "current_thread")]
+async fn parallel_nxdomain_loses_to_a_later_noerror() {
+    local(async {
+        let (nx, _) = fake(Duration::from_millis(1), 3).await;
+        let (ok, _) = fake(Duration::from_millis(25), 0).await;
+        let set = two_way(vec![spec("nx", nx), spec("ok", ok)]);
+        let worker = WorkerUpstreams::new(counter());
+        let (q, question) = query("nx-then-ok.example.");
+        let got = upstream::forward(&set, &worker, &q, &question)
+            .await
+            .unwrap();
+        assert_eq!(got.response[3] & 0x0f, 0, "NOERROR returned");
+        assert_eq!(
+            set.specs[got.upstream_index].id, "ok",
+            "labelled with the replying upstream"
+        );
+        assert_eq!(set.health[1].race_wins.load(Ordering::Relaxed), 1);
+        assert_eq!(set.health[0].race_wins.load(Ordering::Relaxed), 0);
+    })
+    .await;
+}
+
+/// When every upstream says NXDOMAIN it is returned as soon as the last one replied, not after
+/// the grace window or the deadline.
+#[tokio::test(flavor = "current_thread")]
+async fn parallel_all_nxdomain_returns_without_waiting_for_the_deadline() {
+    local(async {
+        let (a, _) = fake(Duration::from_millis(1), 3).await;
+        let (b, _) = fake(Duration::from_millis(5), 3).await;
+        let set = two_way(vec![spec("a", a), spec("b", b)]);
+        let worker = WorkerUpstreams::new(counter());
+        let (q, question) = query("all-nx.example.");
+        let started = std::time::Instant::now();
+        let got = upstream::forward(&set, &worker, &q, &question)
+            .await
+            .unwrap();
+        assert_eq!(got.response[3] & 0x0f, 3, "NXDOMAIN returned");
+        assert!(started.elapsed() < Duration::from_millis(500));
+        assert_eq!(
+            set.health[got.upstream_index]
+                .race_wins
+                .load(Ordering::Relaxed),
+            1
+        );
+    })
+    .await;
+}
+
+/// An NXDOMAIN with the other upstreams silent is returned after the grace window, not the deadline.
+#[tokio::test(flavor = "current_thread")]
+async fn parallel_nxdomain_with_silent_peers_returns_after_the_grace_window() {
+    local(async {
+        let (nx, _) = fake(Duration::from_millis(1), 3).await;
+        let (silent, _) = fake(Duration::from_millis(1800), 0).await;
+        let set = two_way(vec![spec("nx", nx), spec("silent", silent)]);
+        let worker = WorkerUpstreams::new(counter());
+        let (q, question) = query("nx-grace.example.");
+        let started = std::time::Instant::now();
+        let got = upstream::forward(&set, &worker, &q, &question)
+            .await
+            .unwrap();
+        let took = started.elapsed();
+        assert_eq!(got.response[3] & 0x0f, 3);
+        assert_eq!(set.specs[got.upstream_index].id, "nx");
+        assert!(
+            took >= upstream::NXDOMAIN_GRACE - Duration::from_millis(10),
+            "waited out the grace window, took {took:?}"
+        );
+        assert!(
+            took < Duration::from_millis(1000),
+            "did not wait for the deadline: {took:?}"
+        );
+    })
+    .await;
+}
