@@ -1,6 +1,6 @@
 # What a human decided
 
-Written 2026-09-14 18:29 UTC. procoder reads this
+Written 2026-12-01 16:28 UTC. procoder reads this
 file to avoid asking a question twice; edit an answer here to change what
 it believes. Reword the question and it will be asked again.
 
@@ -346,6 +346,26 @@ Question: novanas access for the compose example (#5)
 **Answer (2026-09-14):** User supplied SSH credentials for user piwi on novanas; used once to install an SSH key, not stored.
 
 Answer: User supplied SSH credentials for user piwi on novanas; used once to install an SSH key, not stored. (user, 2026-09-14)
+
+## [decision] decisions.md
+
+Key: d3033499b2e2
+Question: Optional dnstap in the full-gap completion scope
+
+The wave4 audit found that the v1 observability specification mentions optional
+dnstap output, but no sink/configuration implementation or corresponding test was
+found. Prometheus and OTLP implementation do not establish dnstap support.
+
+- Include a disabled-by-default, bounded dnstap output with sink-down/drop-accounting
+  tests in the current approved completion work.
+- Explicitly exclude dnstap from this release while retaining Prometheus/OTLP;
+  record that scope decision rather than treating missing code as implemented.
+
+Awaiting the user's scope decision. Independent approved implementation continues.
+Existing explicit holds on DHCP, packages/tarballs and reference-hardware work,
+and the planning-only split-DNS scope, are not silently reversed by this question.
+
+Answer: Excluded from this release (owner, 2026-12-01). Prometheus and OTLP stay; dnstap is not missing work.
 
 ## [decision] decisions.md
 
