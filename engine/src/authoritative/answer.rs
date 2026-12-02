@@ -138,6 +138,11 @@ pub fn respond_in(
         limits.select_failed();
         return Served::Done(w.finish(RCODE_SERVFAIL, false, ra));
     }
+    // A DNSSEC answer needs valid signatures: expired ones answer SERVFAIL, they are never
+    // stripped to make the view look unsigned.
+    if do_bit && first_zone.sigs_expired() {
+        return Served::Done(w.finish(RCODE_SERVFAIL, false, ra));
+    }
 
     let mut seen = Seen {
         names: [([0u8; 255], 0); MAX_CHAIN + 1],
@@ -186,6 +191,10 @@ pub fn respond_in(
                 }
                 if z.must_servfail() {
                     limits.select_failed();
+                    w.reset();
+                    return Served::Done(w.finish(RCODE_SERVFAIL, false, ra));
+                }
+                if do_bit && z.sigs_expired() {
                     w.reset();
                     return Served::Done(w.finish(RCODE_SERVFAIL, false, ra));
                 }
