@@ -189,13 +189,12 @@ pub fn fast(
     rec: &mut QueryRecord,
 ) -> AuthOutcome {
     let q = Question::from_query(view, packet);
-    let Some(zone) = rt
-        .auth
-        .find_for_query(view.key.as_wire(), q.qtype)
-        .map(|f| &f.default)
-    else {
+    let Some(family) = rt.auth.find_for_query(view.key.as_wire(), q.qtype) else {
         return AuthOutcome::NotHosted;
     };
+    // The view is selected once; the ACL, the answer and every glue lookup use it. A family without
+    // named views costs one `Option` check here.
+    let zone: &Zone = family.select(client.ip());
     // Transfers keep their own transfer ACL and are not subject to allow-query.
     if q.qtype != T_AXFR && q.qtype != T_IXFR && !query_allowed(rt, zone, client, rec) {
         return AuthOutcome::Reply(wire::write_rcode_reply(view, wire::RCODE_REFUSED, out, opt));
@@ -220,8 +219,11 @@ pub fn fast(
     let limits = Limits {
         max_len: out.len().saturating_sub(opt_len),
         recursion_available: rt.acl.allows(client.ip()),
+        client: client.ip(),
+        default_acl: Some(&rt.authoritative_acl),
+        select_failures: Some(&ctx.shared.metrics.auth.view_select_failures),
     };
-    match answer::respond(&rt.auth, &q, out, limits) {
+    match answer::respond_in(&rt.auth, zone, &q, out, limits) {
         Served::Done(mut n) => {
             if n < HEADER_LEN {
                 return AuthOutcome::Reply(0);
@@ -285,12 +287,14 @@ pub fn unparsed(
     }
     let mut buf = [0u8; 255];
     let lower = lowercase_into(q.qname, &mut buf);
-    let Some(zone) = rt.auth.find_for_query(lower, q.qtype).map(|f| &f.default) else {
+    let Some(family) = rt.auth.find_for_query(lower, q.qtype) else {
         return q
             .tsig_at
             .map(|_| error_reply(packet, wire::RCODE_REFUSED, out));
     };
     if !transfer {
+        // Ordinary signed queries select by source like unsigned ones.
+        let zone = family.select(client.ip());
         return Some(signed_query(
             ctx, rt, packet, &q, zone, client, transport, out, rec,
         ));
@@ -384,8 +388,11 @@ fn signed_query(
     let limits = Limits {
         max_len: limit.saturating_sub(opt_len + tsig_len),
         recursion_available: rt.acl.allows(client.ip()),
+        client: client.ip(),
+        default_acl: Some(&rt.authoritative_acl),
+        select_failures: Some(&ctx.shared.metrics.auth.view_select_failures),
     };
-    let mut n = match answer::respond(&rt.auth, q, &mut reply, limits) {
+    let mut n = match answer::respond_in(&rt.auth, zone, q, &mut reply, limits) {
         Served::Done(n) if n >= HEADER_LEN => n,
         Served::Done(_) => return AuthOutcome::Reply(0),
         Served::NotHosted => return error_reply(packet, wire::RCODE_REFUSED, out),
