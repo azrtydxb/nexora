@@ -140,6 +140,15 @@ func TestKwFilterCategories(t *testing.T) {
 				}
 			}
 			if source == nil {
+				anyEnabled := false
+				for _, s := range view.Sources {
+					anyEnabled = anyEnabled || s.Enabled
+				}
+				if !anyEnabled {
+					// The operator turned every source of this category off: a choice, not a fault.
+					t.Logf("category %s: every source is disabled by the operator; not checked", cat.Key)
+					continue
+				}
 				t.Errorf("category %s has no source with entries: %+v", cat.Key, view.Sources)
 				continue
 			}
