@@ -84,6 +84,10 @@ func viewErr(err error) error {
 
 // conflictErr maps a zone.ConflictError to 409 with its code; other errors pass through.
 func conflictErr(err error) error {
+	// A DNSSEC trust refusal keeps its structured body (cells); mapError writes it.
+	if dnssecConflict(err) != nil {
+		return err
+	}
 	var ce *zone.ConflictError
 	if errors.As(err, &ce) {
 		return coded(http.StatusConflict, ce.Code, "%s", ce.Message)
@@ -193,7 +197,11 @@ func (h *handlers) ActivateZoneView(ctx context.Context, req ActivateZoneViewReq
 	}
 	z, err := h.d.Zones.ActivateView(ctx, PrincipalFrom(ctx).Actor(), req.ViewId, req.Body.Revision)
 	if body := incompatibleBody(err); body != nil {
-		return ActivateZoneView409JSONResponse(*body), nil
+		var resp ActivateZoneView409JSONResponse
+		if err := resp.FromViewConflictError(*body); err != nil {
+			return nil, err
+		}
+		return resp, nil
 	}
 	if err != nil {
 		return nil, viewErr(err)

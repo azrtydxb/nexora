@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"testing"
 	"time"
 
@@ -511,4 +512,54 @@ func TestZoneViewsEngineGroupMoveGated(t *testing.T) {
 	}
 	z.blockers = nil
 	z.must(z.op, "PUT", "/zones/"+id+"/engine-group", map[string]any{"revision": cur["revision"], "engine_group_id": group}, 200, nil)
+}
+
+// TestZoneViewActivationTrustCells proves activateZoneView's 409 dnssec_trust carries the same
+// structured cells as updateZoneDnssec, and that the refused activation changes nothing.
+func TestZoneViewActivationTrustCells(t *testing.T) {
+	z := newZVEnv(t)
+	def := z.zone("trust.test.")
+	id := def["id"].(string)
+	base := "/zones/" + id + "/views"
+	lan := z.createView(id, "lan", "10.0.0.0/8")
+	var cur map[string]any
+	for _, v := range []struct{ id, key string }{{id, z.tsigKey("def.")}, {lan.ID, z.tsigKey("lan.")}} {
+		z.must(z.op, "GET", "/zones/"+v.id, nil, 200, &cur)
+		z.setTransfer(v.id, zvRev(cur["revision"]), v.key)
+	}
+	z.must(z.op, "GET", base+"/"+lan.ID, nil, 200, &lan)
+
+	cell := dnssec.TrustCell{
+		ParentViewID: uuid.New(), ChildViewID: uuid.New(), ParentView: "default", ChildView: "lan",
+		Class: "bogus", Reason: "the child is unsigned below a DS", CIDRs: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}, CIDRCount: 1,
+	}
+	cause := &dnssec.TrustError{Kind: dnssec.ErrTrustCells, Cells: []dnssec.TrustCell{cell}}
+	z.zones.ActivationTrust = func(context.Context, pgx.Tx, uuid.UUID) error {
+		return &zone.ConflictError{Code: zone.ErrDNSSECTrust.Code, Message: cause.Error(), Cause: cause}
+	}
+	var e struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+		Cells   []struct {
+			Class        string   `json:"class"`
+			ChildView    string   `json:"child_view"`
+			ParentView   string   `json:"parent_view"`
+			ChildViewID  string   `json:"child_view_id"`
+			CIDRCount    int      `json:"cidr_count"`
+			ExampleCIDRs []string `json:"example_cidrs"`
+		} `json:"cells"`
+	}
+	z.must(z.op, "POST", base+"/"+lan.ID+"/activate", map[string]any{"revision": lan.Revision}, 409, &e)
+	if e.Code != "dnssec_trust" || len(e.Cells) != 1 {
+		t.Fatalf("activation refusal: %+v", e)
+	}
+	if c := e.Cells[0]; c.Class != "bogus" || c.ChildView != "lan" || c.ParentView != "default" || c.ChildViewID != cell.ChildViewID.String() ||
+		c.CIDRCount != 1 || len(c.ExampleCIDRs) != 1 || c.ExampleCIDRs[0] != "10.0.0.0/8" {
+		t.Fatalf("cell: %+v", c)
+	}
+	var st zvView
+	z.must(z.op, "GET", base+"/"+lan.ID, nil, 200, &st)
+	if st.State != "staged" || z.audit("activateZoneView") != 0 {
+		t.Fatalf("refused activation: state %s, audit rows %d", st.State, z.audit("activateZoneView"))
+	}
 }
