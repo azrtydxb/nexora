@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"github.com/piwi3910/nexora/mgmt/internal/zone"
 	"testing"
 	"time"
 
@@ -111,5 +112,38 @@ func TestKeyMaterialIsSentBeforeTheSnapshotAndOnChange(t *testing.T) {
 			gotKeys = true
 		}
 		gotSnap = gotSnap || m.GetSnapshot() != nil
+	}
+}
+
+// A key whose only use is a per-view transfer binding selects a split-DNS view on the engine, so
+// it must count as a zone key and reach the engines.
+func TestZoneKeyNamesIncludesTransferBindings(t *testing.T) {
+	ctx := context.Background()
+	st := storetest.New(t)
+	box := kekBox(t)
+	admin := auth.Actor{Type: "user", ID: "admin", Name: "admin"}
+	s := &tsigkey.Service{Store: st, Box: box}
+	bound, err := s.Create(ctx, admin, "bound.", "hmac-sha256", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Create(ctx, admin, "unused.", "hmac-sha256", ""); err != nil {
+		t.Fatal(err)
+	}
+	zs := &zone.Service{Store: st, Now: time.Now}
+	z, err := zs.CreateZone(ctx, admin, zone.CreateZoneInput{Name: "bind.test.", Kind: "primary", DefaultTTL: 300,
+		SOA: zone.SOA{MName: "ns1.bind.test.", RName: "h.bind.test."}, Nameservers: []string{"ns1.bind.test."}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Pool.Exec(ctx, "INSERT INTO zone_view_transfer_bindings (family_id, view_id, tsig_key_id) VALUES ($1, $1, $2)", z.ID, bound.ID); err != nil {
+		t.Fatal(err)
+	}
+	names, err := control.NewTSIGKeys(st, box).ZoneKeyNames(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !names["bound."] || names["unused."] {
+		t.Fatalf("zone key names %v, want only bound.", names)
 	}
 }
