@@ -220,6 +220,26 @@ func TestKwSplitDNS(t *testing.T) {
 
 	// Only a leftover with exactly this test's zone name is removed first; every other zone is left alone.
 	kwSplitCleanup(t, api)
+	// A split family needs explicit transfer peers and a TSIG key on every view before activation
+	// (spec S-8). The key outlives the zone in cleanup order: Cleanups run last-in, first-out.
+	guard := newTSIGKey(t, api, kwUniqueName("split-acceptance-xfr"))
+	t.Cleanup(func() {
+		var keys []tsigKeyResp
+		if _, err := api.Do(http.MethodGet, "/tsig-keys", nil, &keys); err != nil {
+			t.Errorf("cleanup: list TSIG keys: %v", err)
+			return
+		}
+		// Every split-acceptance-xfr-* key belongs to this test, including any an interrupted run left.
+		for _, k := range keys {
+			if !strings.HasPrefix(k.Name, "split-acceptance-xfr-") {
+				continue
+			}
+			if status, err := api.Do(http.MethodDelete, fmt.Sprintf("/tsig-keys/%s?revision=%d", k.ID, k.Revision), nil, nil); err != nil && status != http.StatusNotFound {
+				t.Errorf("cleanup: delete TSIG key %s: %v", k.Name, err)
+			}
+		}
+	})
+	transfer := map[string]any{"transfer": map[string]any{"allow_cidrs": []string{"127.0.0.1/32"}, "tsig_key_id": guard.ID}}
 	t.Cleanup(func() { kwSplitCleanup(t, api) })
 
 	appName := "app." + kwSplitZone
@@ -232,6 +252,7 @@ func TestKwSplitDNS(t *testing.T) {
 		"soa":         map[string]any{"mname": "ns1." + kwSplitZone, "rname": "hostmaster." + kwSplitZone, "minimum": 5, "ttl": 5},
 		"nameservers": []string{"ns1." + kwSplitZone},
 	}, &def, http.StatusCreated)
+	api.PatchZone(def.ID, transfer)
 	addRecord(t, api, def.ID, "ns1."+kwSplitZone, "A", "192.0.2.53")
 	addRecord(t, api, def.ID, appName, "A", kwSplitDefaultA)
 	kwSplitWaitAnswers(t, vips, "", map[string]kwSplitExpect{appName: {a: kwSplitDefaultA}}, "before the view: default")
@@ -245,6 +266,7 @@ func TestKwSplitDNS(t *testing.T) {
 	if view.State != "staged" || view.IsDefault {
 		t.Fatalf("new view: state %q default %v, want a staged named view", view.State, view.IsDefault)
 	}
+	api.PatchZone(view.ID, transfer)
 	addRecord(t, api, view.ID, "ns1."+kwSplitZone, "A", "192.0.2.53")
 	addRecord(t, api, view.ID, appName, "A", kwSplitViewA)
 	addRecord(t, api, view.ID, onlyName, "A", kwSplitViewA)
@@ -252,11 +274,12 @@ func TestKwSplitDNS(t *testing.T) {
 	// A staged view is not served: the runner still gets the default.
 	kwSplitWaitAnswers(t, vips, "", map[string]kwSplitExpect{appName: {a: kwSplitDefaultA}}, "staged view not served")
 
-	// 3. preview: the runner selects the view, an outside address the default.
+	// 3. preview reports the view that serves an address now: while the view is staged the runner
+	// still selects the default, and an outside address always does.
 	var in, out kwSplitPreviewJSON
 	api.Must(http.MethodPost, "/zones/"+def.ID+"/views/preview", map[string]any{"address": runnerIP}, &in, http.StatusOK)
-	if runnerSeen && (in.View.ID != view.ID || in.MatchedCIDR == nil || !in.QueryACL.Allowed) {
-		t.Fatalf("preview of %s: view %q matched %v acl allowed %v, want view %s allowed", runnerIP, in.View.Name, in.MatchedCIDR, in.QueryACL.Allowed, view.ID)
+	if !in.View.IsDefault || in.MatchedCIDR != nil {
+		t.Fatalf("preview of %s while the view is staged: view %q matched %v, want the default", runnerIP, in.View.Name, in.MatchedCIDR)
 	}
 	api.Must(http.MethodPost, "/zones/"+def.ID+"/views/preview", map[string]any{"address": "192.0.2.1"}, &out, http.StatusOK)
 	if !out.View.IsDefault || out.MatchedCIDR != nil {
@@ -272,6 +295,10 @@ func TestKwSplitDNS(t *testing.T) {
 	}
 	if fresh.State != "active" {
 		t.Fatalf("view state %q after activation, want active", fresh.State)
+	}
+	api.Must(http.MethodPost, "/zones/"+def.ID+"/views/preview", map[string]any{"address": runnerIP}, &in, http.StatusOK)
+	if runnerSeen && (in.View.ID != view.ID || in.MatchedCIDR == nil || !in.QueryACL.Allowed) {
+		t.Fatalf("preview of %s after activation: view %q matched %v acl allowed %v, want view %s allowed", runnerIP, in.View.Name, in.MatchedCIDR, in.QueryACL.Allowed, view.ID)
 	}
 
 	// 5. every engine applies the configuration; the runner gets its view's answers on both VIPs

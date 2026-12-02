@@ -110,7 +110,7 @@ func TestKwSmokeM8(t *testing.T) {
 
 func kwM8MDNS(t *testing.T, api *harness.API) {
 	t.Helper()
-	g := api.CreateEngineGroup(map[string]any{"name": strings.TrimSuffix(kwUniqueName("m8-mdns"), ".")})
+	g := api.CreateEngineGroup(map[string]any{"name": strings.TrimSuffix(kwUniqueName("m8-mdns"), ".nexora-smoke.test.")})
 	t.Cleanup(func() {
 		current := api.EngineGroup(g.ID)
 		if current.EngineCount != 0 {
@@ -128,7 +128,7 @@ func kwM8MDNS(t *testing.T, api *harness.API) {
 		if current.EngineCount != 0 {
 			t.Fatal("scratch group acquired engines; refusing mDNS update")
 		}
-		api.Must(http.MethodPut, "/engine-groups/"+g.ID, map[string]any{"revision": current.Revision, "mdns": want}, nil, http.StatusOK)
+		api.Must(http.MethodPut, "/engine-groups/"+g.ID, map[string]any{"revision": current.Revision, "name": current.Name, "mdns": want}, nil, http.StatusOK)
 		var got struct {
 			EngineCount int            `json:"engine_count"`
 			Mdns        map[string]any `json:"mdns"`
