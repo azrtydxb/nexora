@@ -149,9 +149,16 @@ func AddAuthZonesBudget(ctx context.Context, tx pgx.Tx, snap *controlv1.ConfigSn
 	families := map[string]*famCount{}
 	anySplit := false
 	for _, r := range zones {
+		anySplit = anySplit || r.split
+	}
+	for _, r := range zones {
 		az := r.az
+		if anySplit && az.ZoneId == "" {
+			// The engine keys a snapshot with a split family by zone id throughout (view-safe
+			// reuse); a plain zone beside a split family therefore carries its id too.
+			az.ZoneId = r.id
+		}
 		if r.split {
-			anySplit = true
 			cidrs, err := canonicalCIDRs(r.cidrs)
 			if err != nil {
 				return fmt.Errorf("zone %s view %q: %w", az.Name, az.ViewName, err)

@@ -148,7 +148,7 @@ func TestDefaultOnlySnapshotUnchanged(t *testing.T) {
 
 func TestSplitFamilyEmitsEveryViewInOrder(t *testing.T) {
 	f := newSplitFx(t)
-	f.zone("aaa.test.") // default-only family sorts first and stays plain
+	aaa := f.zone("aaa.test.") // default-only family sorts first and stays plain
 	def := f.zone("split.test.")
 	internal := f.view(def.ID, "internal", true, "192.168.10.0/24", "10.0.0.0/8", "2001:db8::/32")
 	guest := f.view(def.ID, "guest", true, "172.16.0.0/12")
@@ -169,8 +169,10 @@ func TestSplitFamilyEmitsEveryViewInOrder(t *testing.T) {
 		t.Fatalf("zones %v, want %v (staged view must not appear)", got, want)
 	}
 	plain, d, g, i := snap.AuthZones[0], snap.AuthZones[1], snap.AuthZones[2], snap.AuthZones[3]
-	if plain.FamilyId != "" || plain.ZoneId != "" {
-		t.Fatalf("default-only family got split fields: %+v", plain)
+	// A plain zone beside a split family carries its zone id (the engine keys such a snapshot by
+	// id throughout and rejects one without), but no other split field.
+	if plain.ZoneId != aaa.ID.String() || plain.FamilyId != "" || plain.ViewName != "" || len(plain.MatchCidrs) != 0 {
+		t.Fatalf("plain zone beside a split family: %+v", plain)
 	}
 	for _, c := range []struct {
 		az             *controlv1.AuthZone
