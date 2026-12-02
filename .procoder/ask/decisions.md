@@ -645,3 +645,5 @@ The paired rollout replaces engines one at a time. During the 2026-12-02 manual 
 - Deploy now, accepting about 15–20 s per VIP while the lease-holding engines roll. The laptop probe measures it, and I stop on anything longer. (recommended)
 - First add a lease hand-off to the rollout (move the VIP lease to the partner before replacing an engine), then deploy. This is a code change plus a CI cycle, about an hour.
 - Deploy at a quiet time you choose.
+
+Note 2026-12-02: the second deploy attempt failed because `goose_db_version_id_seq` in shared-pg was at 17 while the table held ids up to 37 (the 2026-10-18 copy into shared-pg did not carry sequence values; it is the only sequence behind). Advanced with `setval` to `max(id)`. No other data changed.
