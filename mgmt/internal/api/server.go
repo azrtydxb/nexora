@@ -268,6 +268,9 @@ func mapError(w http.ResponseWriter, r *http.Request, err error) {
 	var pgErr *pgconn.PgError
 	var maxBytes *http.MaxBytesError
 	var zve *zone.ValidationError
+	if writeDnssecConflict(w, err) {
+		return
+	}
 	switch {
 	case errors.As(err, &aerr):
 		body := Error{Code: aerr.code, Message: aerr.msg}

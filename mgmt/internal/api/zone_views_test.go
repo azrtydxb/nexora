@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/piwi3910/nexora/e2e/harness"
 	"github.com/piwi3910/nexora/mgmt/internal/api"
+	"github.com/piwi3910/nexora/mgmt/internal/dnssec"
 	"github.com/piwi3910/nexora/mgmt/internal/secrets"
 	"github.com/piwi3910/nexora/mgmt/internal/zone"
 )
@@ -65,7 +67,10 @@ type zvPreview struct {
 	} `json:"query_acl"`
 }
 
-func newZVEnv(t *testing.T) *zvEnv {
+func newZVEnv(t *testing.T) *zvEnv { return newZVEnvSigning(t, false) }
+
+// newZVEnvSigning is newZVEnv with the real DNSSEC signer and activation trust check when signing.
+func newZVEnvSigning(t *testing.T, signing bool) *zvEnv {
 	t.Helper()
 	box, err := secrets.Open(secrets.Config{KEKFile: harness.WriteKEK(t)})
 	if err != nil {
@@ -76,6 +81,11 @@ func newZVEnv(t *testing.T) *zvEnv {
 		d.Secrets, d.TSIGKeys.Box = box, box
 		z.zones = d.Zones
 		d.Zones.ActivationTrust = func(context.Context, pgx.Tx, uuid.UUID) error { return nil }
+		if signing {
+			d.Zones.Signer, d.Zones.Now = &dnssec.Store{Box: box}, time.Now
+			d.ZoneDNSSEC.Box = box
+			d.Zones.ActivationTrust = dnssec.CheckActivationTrust
+		}
 		d.Zones.SplitDNSGate = func(context.Context, pgx.Tx, *uuid.UUID) ([]zone.Blocker, error) {
 			z.gateRuns++
 			return z.blockers, nil
