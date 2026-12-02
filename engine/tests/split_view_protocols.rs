@@ -79,7 +79,12 @@ fn view(mut z: Zone, v: &View) -> Arc<Zone> {
     z.match_cidrs = v.cidrs.iter().map(|c| c.parse().unwrap()).collect();
     z.transfer_bind_keys = v.bind.iter().map(|k| wire(k)).collect();
     z.update_keys = v.update.iter().map(|k| wire(k)).collect();
-    z.transfer_allow = vec!["127.0.0.1/32".parse().unwrap()];
+    z.transfer_allow = vec![
+        "127.0.0.1/32".parse().unwrap(),
+        "10.0.0.0/8".parse().unwrap(),
+    ];
+    // Every view of a split family requires its own key.
+    z.transfer_key = v.bind.first().or(v.update.first()).map(|k| wire(k));
     Arc::new(z)
 }
 
@@ -165,7 +170,7 @@ fn served(p: &Plan) -> Result<&str, u8> {
 fn a_transfer_gets_the_view_its_key_is_bound_to() {
     let rt = runtime(split_set());
     let axfr = query(RecordType::AXFR, None);
-    // The source address (not in any view's CIDRs) does not matter; the key does.
+    // 127.0.0.1 is in no named view's CIDRs; a bound key selects its view regardless.
     assert_eq!(
         served(&plan(&rt, &signed("key-a.", &axfr), "127.0.0.1")),
         Ok("z-a")
@@ -191,16 +196,12 @@ fn a_transfer_gets_the_view_its_key_is_bound_to() {
 }
 
 #[test]
-fn unsigned_or_unbound_transfers_in_a_split_family_are_refused() {
+fn unsigned_or_unusable_transfers_in_a_split_family_are_refused() {
     let rt = runtime(split_set());
     let axfr = query(RecordType::AXFR, None);
-    // A source inside view A's match CIDRs must not select A for an unsigned request.
     assert_eq!(served(&plan(&rt, &axfr, "127.0.0.1")), Err(5), "unsigned");
-    assert_eq!(
-        served(&plan(&rt, &signed("key-c.", &axfr), "127.0.0.1")),
-        Err(5),
-        "a verified key bound to no view"
-    );
+    // A source inside view A's CIDRs must not give an unsigned request A (or anything).
+    assert_eq!(served(&plan(&rt, &axfr, "10.1.0.5")), Err(5), "unsigned");
     let mut tampered = signed("key-a.", &axfr);
     tampered[2] ^= 0x01;
     assert_eq!(
@@ -208,9 +209,109 @@ fn unsigned_or_unbound_transfers_in_a_split_family_are_refused() {
         Err(255),
         "a bad MAC is a TSIG error"
     );
-    // An unsigned IXFR is refused the same way.
     let ixfr = query(RecordType::IXFR, Some(2026091301));
     assert_eq!(served(&plan(&rt, &ixfr, "127.0.0.1")), Err(5));
+}
+
+/// Views A and B hold their own transfer key but neither binds it.
+fn unbound_set() -> AuthSet {
+    let unbound = |v: &View, key: &str| {
+        let mut z = (*view(
+            if v.id == "z-b" {
+                new_zone()
+            } else {
+                old_zone()
+            },
+            &View { bind: &[], ..*v },
+        ))
+        .clone();
+        z.transfer_key = Some(wire(key));
+        Arc::new(z)
+    };
+    AuthSet::from_zones(vec![
+        view(old_zone(), &DEF),
+        unbound(&A, "key-a."),
+        unbound(&B, "key-b."),
+    ])
+    .unwrap()
+}
+
+#[test]
+fn without_a_binding_the_source_selects_and_the_views_own_key_authorises() {
+    let rt = runtime(unbound_set());
+    let axfr = query(RecordType::AXFR, None);
+    assert_eq!(
+        served(&plan(&rt, &signed("key-a.", &axfr), "10.1.0.5")),
+        Ok("z-a")
+    );
+    assert_eq!(
+        served(&plan(&rt, &signed("key-b.", &axfr), "10.2.0.5")),
+        Ok("z-b")
+    );
+    assert_eq!(
+        served(&plan(&rt, &signed("key-a.", &axfr), "::ffff:10.1.0.5")),
+        Ok("z-a"),
+        "an IPv4-mapped client is matched as IPv4"
+    );
+    // A's key from B's CIDRs: B is selected and B's key policy refuses; A is not tried.
+    assert_eq!(
+        served(&plan(&rt, &signed("key-a.", &axfr), "10.2.0.5")),
+        Err(5)
+    );
+}
+
+#[test]
+fn a_bound_key_overrides_the_source() {
+    let rt = runtime(split_set());
+    let axfr = query(RecordType::AXFR, None);
+    // 10.1.0.5 is view A's source range, yet B's bound key selects B.
+    assert_eq!(
+        served(&plan(&rt, &signed("key-b.", &axfr), "10.1.0.5")),
+        Ok("z-b")
+    );
+    assert_eq!(
+        served(&plan(&rt, &signed("key-a.", &axfr), "10.2.0.5")),
+        Ok("z-a")
+    );
+}
+
+#[test]
+fn an_unbound_valid_key_from_another_views_range_is_refused() {
+    let rt = runtime(split_set());
+    let axfr = query(RecordType::AXFR, None);
+    // key-c verifies but is bound to nothing: the source selects A, and A requires key-a.
+    assert_eq!(
+        served(&plan(&rt, &signed("key-c.", &axfr), "10.1.0.5")),
+        Err(5)
+    );
+    assert_eq!(
+        served(&plan(&rt, &signed("key-c.", &axfr), "127.0.0.1")),
+        Err(5),
+        "and the default view requires its own key too"
+    );
+}
+
+#[test]
+fn an_ambiguous_binding_is_refused_without_trying_another_view() {
+    let both = |v: &View, z: Zone| {
+        view(
+            z,
+            &View {
+                bind: &["key-c."],
+                ..*v
+            },
+        )
+    };
+    let set = AuthSet::from_zones(vec![
+        view(old_zone(), &DEF),
+        both(&A, old_zone()),
+        both(&B, new_zone()),
+    ])
+    .unwrap();
+    let rt = runtime(set);
+    let axfr = signed("key-c.", &query(RecordType::AXFR, None));
+    assert_eq!(served(&plan(&rt, &axfr, "10.1.0.5")), Err(5));
+    assert_eq!(served(&plan(&rt, &axfr, "127.0.0.1")), Err(5));
 }
 
 #[test]
@@ -218,6 +319,7 @@ fn the_transfer_acl_still_applies_on_top_of_the_key() {
     let rt = runtime(split_set());
     let axfr = signed("key-a.", &query(RecordType::AXFR, None));
     assert_eq!(served(&plan(&rt, &axfr, "127.0.0.1")), Ok("z-a"));
+    // Outside the view's ACL: refused, with no fallback to another view.
     assert_eq!(served(&plan(&rt, &axfr, "192.0.2.9")), Err(5));
 }
 
@@ -505,13 +607,17 @@ fn update_msg() -> Vec<u8> {
     m.to_vec().unwrap()
 }
 
-async fn update(set: AuthSet, msg: Vec<u8>) -> (ResponseCode, Vec<proto::UpdateRequest>) {
+async fn update_from(
+    set: AuthSet,
+    msg: Vec<u8>,
+    client: &str,
+) -> (ResponseCode, Vec<proto::UpdateRequest>) {
     let fwd = Arc::new(Fwd {
         seen: Mutex::new(vec![]),
     });
     let resp = handle_update_with_set(
         msg,
-        "127.0.0.1:5353".parse().unwrap(),
+        client.parse().unwrap(),
         Arc::new(set),
         Arc::new(ring()),
         fwd.clone(),
@@ -524,32 +630,59 @@ async fn update(set: AuthSet, msg: Vec<u8>) -> (ResponseCode, Vec<proto::UpdateR
 }
 
 #[tokio::test]
-async fn update_is_pinned_to_the_view_its_key_selects() {
+async fn update_is_selected_by_source_and_forwards_the_view_and_the_source() {
     let raw = update_msg();
-    let (rc, seen) = update(split_set(), signed("key-a.", &raw)).await;
+    let (rc, seen) = update_from(split_set(), signed("key-a.", &raw), "10.1.0.5:5353").await;
     assert_eq!(rc, ResponseCode::NoError);
     assert_eq!(seen.len(), 1);
     assert_eq!(seen[0].zone_id, "z-a");
     assert_eq!(seen[0].config_revision, 7);
     assert_eq!(seen[0].tsig_key, "key-a.");
+    assert_eq!(seen[0].client, "10.1.0.5:5353", "the observed source");
     // The prerequisite travels with the message for management to evaluate on that view.
     let parsed = Message::from_vec(&seen[0].message).unwrap();
     assert_eq!(parsed.answers.len(), 1);
 
-    let (_, seen) = update(split_set(), signed("key-b.", &raw)).await;
+    let (_, seen) = update_from(split_set(), signed("key-b.", &raw), "10.2.0.5:5353").await;
     assert_eq!(
         (seen[0].zone_id.as_str(), seen[0].config_revision),
         ("z-b", 9)
     );
+    let (_, seen) = update_from(split_set(), signed("key-def.", &raw), "127.0.0.1:5353").await;
+    assert_eq!(
+        seen[0].zone_id, "z-def",
+        "no matching CIDR: the default view"
+    );
+    let (_, seen) = update_from(split_set(), signed("key-a.", &raw), "[::ffff:10.1.0.5]:53").await;
+    assert_eq!(
+        seen[0].zone_id, "z-a",
+        "an IPv4-mapped source is matched as IPv4"
+    );
 }
 
 #[tokio::test]
-async fn unsigned_or_unbound_update_in_a_split_family_is_refused() {
+async fn another_views_valid_key_from_this_source_is_refused() {
     let raw = update_msg();
-    let (rc, seen) = update(split_set(), raw.clone()).await;
+    // key-b is B's UPDATE key (and transfer binding), but the source selects A.
+    let (rc, seen) = update_from(split_set(), signed("key-b.", &raw), "10.1.0.5:5353").await;
+    assert_eq!(rc, ResponseCode::Refused);
+    assert!(seen.is_empty(), "never rerouted to B by the key");
+    let (rc, seen) = update_from(split_set(), signed("key-a.", &raw), "127.0.0.1:5353").await;
+    assert_eq!(
+        rc,
+        ResponseCode::Refused,
+        "A's key from the default's range"
+    );
+    assert!(seen.is_empty());
+}
+
+#[tokio::test]
+async fn unsigned_or_unlisted_update_in_a_split_family_is_refused() {
+    let raw = update_msg();
+    let (rc, seen) = update_from(split_set(), raw.clone(), "10.1.0.5:5353").await;
     assert_eq!(rc, ResponseCode::Refused, "unsigned");
     assert!(seen.is_empty());
-    let (rc, seen) = update(split_set(), signed("key-c.", &raw)).await;
+    let (rc, seen) = update_from(split_set(), signed("key-c.", &raw), "10.1.0.5:5353").await;
     assert_eq!(rc, ResponseCode::Refused, "a key no view lists");
     assert!(seen.is_empty());
 }
@@ -565,7 +698,7 @@ async fn update_for_a_secondary_or_unavailable_view_is_not_rerouted() {
         view(new_zone(), &B),
     ])
     .unwrap();
-    let (rc, seen) = update(set, signed("key-a.", &raw)).await;
+    let (rc, seen) = update_from(set, signed("key-a.", &raw), "10.1.0.5:5353").await;
     assert_eq!(rc, ResponseCode::Refused);
     assert!(seen.is_empty(), "never rerouted to a primary sibling");
 
@@ -577,55 +710,28 @@ async fn update_for_a_secondary_or_unavailable_view_is_not_rerouted() {
         Arc::new(b),
     ])
     .unwrap();
-    let (rc, seen) = update(set, signed("key-b.", &raw)).await;
+    let (rc, seen) = update_from(set, signed("key-b.", &raw), "10.2.0.5:5353").await;
     assert_eq!(rc, ResponseCode::ServFail);
     assert!(seen.is_empty());
 }
 
 #[tokio::test]
-async fn a_shared_update_key_is_tied_by_its_transfer_binding() {
-    // Both A and B list key-a as an UPDATE key; only A binds it for transfers.
-    let a = view(
-        old_zone(),
-        &View {
-            update: &["key-a."],
-            ..A
-        },
+async fn update_source_policy_is_the_selected_views() {
+    let mut a = (*view(old_zone(), &A)).clone();
+    a.update_allow = Some(nexora_engine::acl::Acl::parse(&["10.1.0.0/24".to_string()]).unwrap());
+    let set = AuthSet::from_zones(vec![
+        view(old_zone(), &DEF),
+        Arc::new(a),
+        view(new_zone(), &B),
+    ])
+    .unwrap();
+    let raw = signed("key-a.", &update_msg());
+    let (rc, _) = update_from(set, raw, "10.1.9.9:5353").await;
+    assert_eq!(
+        rc,
+        ResponseCode::Refused,
+        "inside A's range, outside its update_allow"
     );
-    let b = view(
-        new_zone(),
-        &View {
-            update: &["key-a."],
-            bind: &["key-b."],
-            ..B
-        },
-    );
-    let set = AuthSet::from_zones(vec![view(old_zone(), &DEF), a, b]).unwrap();
-    let (rc, seen) = update(set, signed("key-a.", &update_msg())).await;
-    assert_eq!(rc, ResponseCode::NoError);
-    assert_eq!(seen[0].zone_id, "z-a");
-
-    // Listed by two views and bound to neither: ambiguous, refused.
-    let a = view(
-        old_zone(),
-        &View {
-            bind: &[],
-            update: &["key-c."],
-            ..A
-        },
-    );
-    let b = view(
-        new_zone(),
-        &View {
-            bind: &[],
-            update: &["key-c."],
-            ..B
-        },
-    );
-    let set = AuthSet::from_zones(vec![view(old_zone(), &DEF), a, b]).unwrap();
-    let (rc, seen) = update(set, signed("key-c.", &update_msg())).await;
-    assert_eq!(rc, ResponseCode::Refused);
-    assert!(seen.is_empty());
 }
 
 #[tokio::test]
@@ -644,7 +750,7 @@ async fn default_only_update_forwards_the_zone_id_unless_legacy() {
     .clone();
     z.update_keys = vec![wire("key-a.")];
     let set = AuthSet::from_zones(vec![Arc::new(z)]).unwrap();
-    let (rc, seen) = update(set, signed("key-a.", &update_msg())).await;
+    let (rc, seen) = update_from(set, signed("key-a.", &update_msg()), "127.0.0.1:5353").await;
     assert_eq!(rc, ResponseCode::NoError);
     assert_eq!(
         (seen[0].zone_id.as_str(), seen[0].config_revision),
@@ -654,7 +760,7 @@ async fn default_only_update_forwards_the_zone_id_unless_legacy() {
     let mut z = old_zone();
     z.update_keys = vec![wire("key-a.")];
     let set = AuthSet::from_zones(vec![Arc::new(z)]).unwrap();
-    let (_, seen) = update(set, signed("key-a.", &update_msg())).await;
+    let (_, seen) = update_from(set, signed("key-a.", &update_msg()), "127.0.0.1:5353").await;
     assert_eq!(
         seen[0].zone_id, "",
         "no real id: management matches by name"
