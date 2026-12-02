@@ -647,3 +647,11 @@ The paired rollout replaces engines one at a time. During the 2026-12-02 manual 
 - Deploy at a quiet time you choose.
 
 Note 2026-12-02: the second deploy attempt failed because `goose_db_version_id_seq` in shared-pg was at 17 while the table held ids up to 37 (the 2026-10-18 copy into shared-pg did not carry sequence values; it is the only sequence behind). Advanced with `setval` to `max(id)`. No other data changed.
+
+## kw filter category ads-tracking: all four sources disabled
+
+Status: decided 2026-12-02: deliberate, keep them disabled; the test reports an all-disabled category instead of failing.
+`TestKwFilterCategories` fails because every source of `ads-tracking` on kw (hagezi-pro, oisd-big, blp-ads, blp-tracking) is disabled, so that category blocks nothing. Unknown whether this was deliberate.
+
+- Re-enable the four sources on kw; the test then checks the category like the others. (recommended if not deliberate)
+- Keep them disabled; the test treats a category whose sources are all operator-disabled as intentional and reports it instead of failing.
