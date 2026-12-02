@@ -27,7 +27,7 @@ func main() {
 
 func execute(ctx context.Context, args []string, input io.Reader, output io.Writer) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: kw-rollout check|deploy|release-lock --context kw --probe-helper PATH [--topology two-engine|paired] [--root PATH --tag sha-COMMIT] | dns")
+		return fmt.Errorf("usage: kw-rollout check|deploy|release-lock --context kw --probe-helper PATH [--topology paired|two-engine | --two-engine] [--root PATH --tag sha-COMMIT] | dns")
 	}
 	if args[0] == "dns" {
 		if len(args) != 1 {
@@ -71,26 +71,18 @@ func execute(ctx context.Context, args []string, input io.Reader, output io.Writ
 	helper := flags.String("probe-helper", "", "unique compiled toolbox probe executable")
 	root := flags.String("root", "", "clean committed source root (deployment only)")
 	tag := flags.String("tag", "", "image tag naming source HEAD (deployment only)")
-	// deploy defaults to the two-engine topology. check verifies conformance only when a
-	// topology is named (kw-acceptance names one); an empty value keeps the read-only preflight.
-	defaultTopology := ""
-	if args[0] == "deploy" {
-		defaultTopology = string(kwrollout.TopologyTwoEngine)
-	}
-	topologyName := flags.String("topology", defaultTopology, "engine topology: two-engine (default for deploy) or paired")
+	defaultTopology := topologyDefault(args[0])
+	topologyName := flags.String("topology", defaultTopology, "engine topology: paired (default for deploy) or two-engine")
+	twoEngine := flags.Bool("two-engine", false, "shorthand for --topology two-engine")
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
 	if flags.NArg() != 0 || *kubeContext == "" || *helper == "" {
 		return fmt.Errorf("context and toolbox probe helper required")
 	}
-	var topology kwrollout.Topology
-	if *topologyName != "" {
-		parsed, err := kwrollout.ParseTopology(*topologyName)
-		if err != nil {
-			return err
-		}
-		topology = parsed
+	topology, err := resolveTopology(*topologyName, defaultTopology, *twoEngine)
+	if err != nil {
+		return err
 	}
 	timeout := 2 * time.Minute
 	if args[0] == "deploy" {
@@ -117,6 +109,31 @@ func execute(ctx context.Context, args []string, input io.Reader, output io.Writ
 		fmt.Fprintln(output, "preflight passed; no production resources modified")
 	}
 	return err
+}
+
+// topologyDefault is the topology a command assumes when none is named. deploy defaults to the
+// paired (four-engine) layout, the owner's decision of 2026-12-01; two-engine is an explicit
+// opt-in. check verifies conformance only when a topology is named (kw-acceptance names one);
+// an empty value keeps the read-only preflight.
+func topologyDefault(command string) string {
+	if command == "deploy" {
+		return string(kwrollout.TopologyPaired)
+	}
+	return ""
+}
+
+// resolveTopology combines --topology and --two-engine.
+func resolveTopology(name, defaultName string, twoEngine bool) (kwrollout.Topology, error) {
+	if twoEngine {
+		if name != defaultName && name != string(kwrollout.TopologyTwoEngine) {
+			return "", fmt.Errorf("--two-engine conflicts with --topology %s", name)
+		}
+		name = string(kwrollout.TopologyTwoEngine)
+	}
+	if name == "" {
+		return "", nil
+	}
+	return kwrollout.ParseTopology(name)
 }
 
 type lockReleaser interface {

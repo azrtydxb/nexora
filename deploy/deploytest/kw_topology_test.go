@@ -9,8 +9,8 @@ import (
 	"testing"
 )
 
-// The default kw topology is two engines, one per DNS VIP: values-kw.yaml alone.
-// The paired topology (values-kw.yaml plus values-pairs.yaml) stays selectable with --paired.
+// The default kw topology is the four-engine paired layout (values-kw.yaml plus values-pairs.yaml).
+// The two-engine topology (values-kw.yaml alone, one engine per DNS VIP) is an explicit --two-engine opt-in.
 
 func kindsNamed(docs []obj, kind string) map[string]obj {
 	out := map[string]obj{}
@@ -22,7 +22,7 @@ func kindsNamed(docs []obj, kind string) map[string]obj {
 	return out
 }
 
-func TestKwTwoEngineIsTheDefaultRender(t *testing.T) {
+func TestKwTwoEngineValuesRender(t *testing.T) {
 	docs := render(t, "-f", "../kw/values-kw.yaml", "--api-versions", "monitoring.coreos.com/v1", "--set", "image.tag=sha-0000000")
 	daemonSets := kindsNamed(docs, "DaemonSet")
 	if len(daemonSets) != 2 || daemonSets["nexora-engine-a"] == nil || daemonSets["nexora-engine-b"] == nil {
@@ -171,16 +171,17 @@ exit 0
 
 const sanBothVIPs = "DNS:dns.nexora.kw.watteel.lab, IP Address:192.168.10.136, IP Address:192.168.10.139"
 
-// The support phase renders the release's Service SANs. The two-engine path renders with
-// values-kw.yaml alone; the paired path keeps the pair overlay.
+// The support phase renders the release's Service SANs. The paired default adds the pair
+// overlay; the explicit two-engine path renders with values-kw.yaml alone.
 func TestKwDeploySupportPhaseRendersTheSelectedTopology(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		flags     []string
 		wantPairs bool
 	}{
-		{"two-engine default", nil, false},
-		{"paired", []string{"--paired"}, true},
+		{"paired default", nil, true},
+		{"paired explicit", []string{"--paired"}, true},
+		{"two-engine opt-in", []string{"--two-engine"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newStubRoot(t, "kw-deploy.sh", func(log string) map[string]string { return supportStubs(t, log, sanBothVIPs) })
@@ -216,8 +217,8 @@ func TestKwDeploySupportPhaseChecksTheSANOfBothVIPs(t *testing.T) {
 	}
 }
 
-// kw-acceptance.sh defaults to two scheduled engines and requires four only with --paired.
-func TestKwAcceptanceDefaultsToTwoEngines(t *testing.T) {
+// kw-acceptance.sh defaults to four scheduled engines and requires two only with --two-engine.
+func TestKwAcceptanceDefaultsToPaired(t *testing.T) {
 	run := func(t *testing.T, scheduled string, args ...string) (string, string, error) {
 		t.Helper()
 		s := newStubRoot(t, "kw-acceptance.sh", func(log string) map[string]string {
@@ -237,27 +238,27 @@ exit 0
 		out, err := s.run(t, []string{"NEXORA_KW_EXPECTED_ENGINES=[]"}, "kw-acceptance.sh", args...)
 		return out, s.calls(t), err
 	}
-	t.Run("default expects two engines", func(t *testing.T) {
-		out, calls, err := run(t, `1\n1\n`)
-		if err != nil {
-			t.Fatalf("two-engine acceptance failed: %v\n%s", err, out)
-		}
-		if !strings.Contains(calls, "preflight --topology two-engine") || !strings.Contains(calls, "NEXORA_KW_ENGINES=2") {
-			t.Fatalf("calls = %s", calls)
-		}
-	})
-	t.Run("default rejects four engines", func(t *testing.T) {
-		out, _, err := run(t, `1\n1\n1\n1\n`)
-		if err == nil || !strings.Contains(out, "two-engine acceptance requires 2 scheduled engines") {
-			t.Fatalf("four engines accepted by default: err=%v\n%s", err, out)
-		}
-	})
-	t.Run("paired expects four engines", func(t *testing.T) {
-		out, calls, err := run(t, `1\n1\n1\n1\n`, "--paired", "TestKwSmoke")
+	t.Run("default expects four engines", func(t *testing.T) {
+		out, calls, err := run(t, `1\n1\n1\n1\n`, "TestKwSmoke")
 		if err != nil {
 			t.Fatalf("paired acceptance failed: %v\n%s", err, out)
 		}
 		if !strings.Contains(calls, "preflight --topology paired") || !strings.Contains(calls, "NEXORA_KW_ENGINES=4") || !strings.Contains(calls, "-run TestKwSmoke") {
+			t.Fatalf("calls = %s", calls)
+		}
+	})
+	t.Run("default rejects two engines", func(t *testing.T) {
+		out, _, err := run(t, `1\n1\n`)
+		if err == nil || !strings.Contains(out, "paired acceptance requires 4 scheduled engines") {
+			t.Fatalf("two engines accepted by default: err=%v\n%s", err, out)
+		}
+	})
+	t.Run("two-engine opt-in expects two engines", func(t *testing.T) {
+		out, calls, err := run(t, `1\n1\n`, "--two-engine")
+		if err != nil {
+			t.Fatalf("two-engine acceptance failed: %v\n%s", err, out)
+		}
+		if !strings.Contains(calls, "preflight --topology two-engine") || !strings.Contains(calls, "NEXORA_KW_ENGINES=2") {
 			t.Fatalf("calls = %s", calls)
 		}
 	})

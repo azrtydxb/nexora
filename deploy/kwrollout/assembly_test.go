@@ -175,7 +175,9 @@ func TestAssembledRuntimeMigration(t *testing.T) {
 						return []byte(l2PoliciesFixture), nil
 					}
 					if args[0] == "get" && args[1] == "lease" {
-						return []byte(`{"spec":{"holderIdentity":"master-11"}}`), nil
+						// Each VIP is announced by a node with a local engine in every stage.
+						holder := map[string]string{"cilium-l2announce-nexora-nexora-dns": "master-12", "cilium-l2announce-nexora-nexora-dns-2": "master-13"}[args[2]]
+						return []byte(`{"spec":{"holderIdentity":"` + holder + `"}}`), nil
 					}
 					if args[0] == "patch" {
 						mutations = append(mutations, "enroll:"+args[2])

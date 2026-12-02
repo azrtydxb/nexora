@@ -1,29 +1,27 @@
 # Nexora on kw
 
 Namespace `nexora` on the kw cluster (context `kw`). Nexora itself is the Helm release `nexora` from
-`deploy/helm/nexora`. The default topology is **two engines** (`values-kw.yaml` alone), one per DNS
-address. The paired four-engine topology (`values-kw.yaml` plus `values-pairs.yaml`) stays available with
-`--paired`. Supporting services (CNPG,
+`deploy/helm/nexora`. The default topology is the **paired four-engine** layout (`values-kw.yaml` plus
+`values-pairs.yaml`; owner decision of 2026-12-01: kw stays on four engines). Two engines, one per DNS
+address (`values-kw.yaml` alone), is an explicit opt-in with `--two-engine`. Supporting services (CNPG,
 OpenSearch, ClickHouse, collector, block list, BIND primary) are plain manifests here. The guarded workflow
 upgrades an existing healthy kw installation; it refuses fresh installs and legacy resource adoption.
-The live release is still the four-engine paired topology (`sha-809cf3a`, Helm revision 35) until the
-two-engine rollout is run. Strict acceptance passed for that topology; forced member-failure testing remains outstanding. Live evidence is recorded
+The live release is the four-engine paired topology; the two-engine switch is cancelled. Strict acceptance passed for that topology; forced member-failure testing remains outstanding. Live evidence is recorded
 in `.procoder/notes/kw-rollout-integration.md`. Use:
 
 ```sh
-scripts/kw-preflight.sh --topology two-engine
-scripts/kw-deploy.sh [--paired] [--tag sha-<HEAD-7>] [--skip-build]
-scripts/kw-acceptance.sh [--paired] [run pattern]
+scripts/kw-preflight.sh --topology paired
+scripts/kw-deploy.sh [--two-engine] [--tag sha-<HEAD-7>] [--skip-build]
+scripts/kw-acceptance.sh [--two-engine] [run pattern]
 ```
 
-**Topology.** The default is two engines, one per DNS address, each pinned to the control-plane node that
+**Topology.** The default is the paired layout: `values-pairs.yaml`, c and d on `master-11`, failover pairs
+and `OnDelete` DaemonSets, rolled one member per serial stage. `--two-engine` selects two engines, one per DNS address, each pinned to the control-plane node that
 announces its address: `nexora-engine-a` on `master-12` behind `nexora-dns` (192.168.10.136), and
 `nexora-engine-b` on `master-13` behind `nexora-dns-2` (192.168.10.139). Both DaemonSets use RollingUpdate
 with `maxSurge: 1` and `maxUnavailable: 0`, so an update starts the new engine beside the old one.
-`--paired` selects the guarded four-engine workflow instead: `values-pairs.yaml`, c and d on `master-11`,
-failover pairs and `OnDelete` DaemonSets, rolled one member per serial stage.
 
-**Two-engine rollout.** After the source and image build, the support phase verifies the secrets, the stores
+**Two-engine rollout (`--two-engine`).** After the source and image build, the support phase verifies the secrets, the stores
 and the DNS certificate SANs for both addresses (rendered from `values-kw.yaml` alone). Then, under one retained
 `nexora-deploy-lock`, with DNS probed against `.136` and `.139` every second from `nexora-dev/toolbox` for the
 whole run, the release changes in one guarded step:
@@ -38,9 +36,14 @@ Then `kubectl rollout status` for both engine DaemonSets and `nexora-mgmt`, the 
 identities, management, direct and VIP DNS), and bootstrap. A failed Helm step, a failed gate, or any DNS query
 lost during the run rolls the release back with `helm rollback nexora <revision>` to the revision deployed before
 the run (waited on with `--wait=legacy`), prints the DNS probe counts and exits non-zero. As in the paired
-workflow, the lock is retained after a failure; release it only after diagnosis (see below).
+workflow, the lock is retained after a failure; release it only after diagnosis (see below). Before the
+rollback it reports a secret-safe `nexora-mgmt` diagnosis (pod and init container states, the last 20 `migrate`
+log lines, Deployment conditions). After it, every `OnDelete` engine pod that no longer matches its DaemonSet
+template is recreated one at a time (Ready and VIP probes between pods), and each VIP Service must have a ready
+endpoint on the node holding its `cilium-l2announce-nexora-<service>` lease; otherwise the run exits non-zero with
+`VIPS MAY BE DOWN`. The same lease check is part of every health gate.
 
-**Four-to-two transition.** Running `kw-deploy.sh` on the paired release is the same command. Helm removes the
+**Four-to-two transition (cancelled for kw by the 2026-12-01 owner decision; kept for reference).** Running `kw-deploy.sh --two-engine` on the paired release. Helm removes the
 c and d DaemonSets and the two pair PodDisruptionBudgets (the chart carries no `helm.sh/resource-policy` or hook
 on them), switches both Services' selectors from `nexora.io/failover-pair` to `nexora.io/engine-instance`, and
 surge-rolls a and b. The operator must know:
@@ -51,10 +54,11 @@ surge-rolls a and b. The operator must know:
 - The management plane keeps the c and d engine records, now disconnected. Two-engine acceptance does not
   reject disconnected records; it rejects only unexpected connected engines. Set `NEXORA_KW_EXPECTED_ENGINES`
   to the two engines that remain.
-- A rollback to the paired revision restores `OnDelete` DaemonSets with the paired image tag. Pods that already
-  run a newer image keep it until they are replaced, so run a guarded workflow again before relying on that state.
+- A rollback to the paired revision restores `OnDelete` DaemonSets with the paired image tag. Pods of the failed
+  upgrade keep running until replaced, and they lack the failover-pair label the VIP Services select, so kw-rollout
+  recreates them itself after the rollback (see above) instead of leaving that to the operator.
 
-**Acceptance.** `scripts/kw-acceptance.sh` expects two scheduled engines; `--paired` expects four. The e2e
+**Acceptance.** `scripts/kw-acceptance.sh` expects four scheduled engines; `--two-engine` expects two. The e2e
 topology test derives its node and address expectations from the scheduled count.
 
 `kw-deploy.sh` builds and pushes `nexora-engine` and `nexora-mgmt` from a clean worktree of HEAD
@@ -64,7 +68,7 @@ requires the existing CA, key-encryption key, demo TSIG key and DNS TLS secrets,
 `nexora.io/engine-group` of the former engine group `edge-b` from `worker-24` and `worker-25`, and
 upgrades the release in serial stages. One non-expiring `nexora-deploy-lock` ConfigMap covers
 supporting manifests, Helm stages and bootstrap. Shell phases verify the same owner through a
-private local Unix socket before every Kubernetes/API call. In the paired workflow (`--paired`), each stage permits only one full
+private local Unix socket before every Kubernetes/API call. In the paired workflow (the default), each stage permits only one full
 engine workload name to roll; the final state is `OnDelete` for all four. Migration creates c/d,
 labels existing a/b pods with UID/resourceVersion preconditions, verifies candidate membership,
 and switches both VIP selectors before replacing an old member. Health gates bind persistent
@@ -77,7 +81,7 @@ Helm status/history, controller strategies, pods, public engine IDs and Endpoint
 manual recovery. A local cancellation does not prove the API server stopped applying Helm changes.
 Do not clear ownership until the former process and remote mutations are quiescent. Mixed selectors
 or partial controller sets are rejected rather than automatically repaired. Never use raw Helm
-upgrades to bypass this workflow. `scripts/kw-preflight.sh --topology two-engine` (or `paired`) verifies the
+upgrades to bypass this workflow. `scripts/kw-preflight.sh --topology paired` (or `two-engine`) verifies the
 named topology without production writes; the helper binary runs only in `nexora-dev/toolbox`.
 
 **Releasing a retained lock.** Only after the run is known to be dead, in this order:
@@ -105,7 +109,7 @@ kubectl --context kw -n nexora get secret nexora-db-app -o jsonpath='{.data.uri}
   'umask 077; mkdir -p /work/kw-backup; u=$(cat); pg_dump -Fc -f /work/kw-backup/nexora-$(date +%Y%m%d%H%M).dump "$u"'
 ```
 
-`scripts/kw-acceptance.sh [--paired] [run pattern]` copies the Nexora CA (verifies the DNS TLS certificate), the
+`scripts/kw-acceptance.sh [--two-engine] [run pattern]` copies the Nexora CA (verifies the DNS TLS certificate), the
 cluster CA (verifies the ingress; the pod does not trust it) and the admin password into the dev pod
 (`/work/kw-ca.crt`, `/work/kw-cluster-ca.crt`, `/work/kw-admin-password`) and the ClickHouse reader
 password (`/work/kw-clickhouse-password`) into the dev pod, and runs `TestKwSmoke`, `TestKwSmokeM4`,
@@ -119,8 +123,8 @@ dev pod with the whole environment set, including `NEXORA_KW_OPENSEARCH_URL`,
 authoritative answer (AA), an AXFR over the TCP LoadBalancer and online signing (RRSIG after
 `PUT /zones/{id}/dnssec`), and deletes the zone.
 
-`TestKwFullProduct` requires the scheduled engines in group `default`: two by default (`master-12`,
-`master-13`), four with `--paired` (adding `c-master-11` and `d-master-11`). Each VIP's sampled query-log identities must belong only to its
+`TestKwFullProduct` requires the scheduled engines in group `default`: four by default (`master-12`,
+`master-13`, `c-master-11` and `d-master-11`), two with `--two-engine` (`master-12`, `master-13`). Each VIP's sampled query-log identities must belong only to its
 own pair. With Local traffic policy, finite queries may hit only the announcing node: the acceptance
 script therefore separately verifies both actual pair EndpointSlices, all five transport mappings,
 and direct DNS to every pod. It also checks certificate rotation behind `NEXORA_KW_ENGINE_ADDR` while it
@@ -150,7 +154,7 @@ Manual checks: `delv @192.168.10.136 dnssec-failed.org` fails (bogus, SERVFAIL, 
 | `otelcol.yaml`                      | `nexora-otelcol`: logs to OpenSearch, ClickHouse and Loki, traces to `jaeger.observability.svc:4317`                                                                                                               |
 | `blocklist.yaml`                    | `nexora-blocklist`: static block list for the smoke test                                                                                                                                                           |
 | `values-kw.yaml`                    | Helm release `nexora` (`deploy/helm/nexora`): `nexora-mgmt` (2 replicas), DaemonSets `nexora-engine-a` and `nexora-engine-b`, DNS LoadBalancers, gRPC LoadBalancer, TLS Ingress, ServiceMonitor and PrometheusRule |
-| `values-pairs.yaml`                 | Paired overlay (`--paired`): four engines, two VIP pairs, isolated c/d state, frozen controllers                                                                                                                   |
+| `values-pairs.yaml`                 | Paired overlay (the default topology): four engines, two VIP pairs, isolated c/d state, frozen controllers                                                                                                         |
 | `bind-primary.yaml`                 | `nexora-bind`: BIND primary of the secondary zone `bind-demo.kw.` (ClusterIP 10.43.200.53:5353)                                                                                                                    |
 | `bootstrap.sh`                      | API bootstrap over HTTPS: admin, upstreams, block list, resolution, RPZ, demo zones, filter categories, join token, removal of the former engine group `edge-b`; never prunes engines by node name                 |
 

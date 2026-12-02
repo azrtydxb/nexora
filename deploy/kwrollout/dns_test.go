@@ -39,7 +39,11 @@ func TestCheckDNSRejectsIncorrectAnswers(t *testing.T) {
 		"nxdomain":  func(m *dns.Msg) { m.Rcode = dns.RcodeNameError },
 		"empty":     func(m *dns.Msg) { m.Answer = nil },
 		"truncated": func(m *dns.Msg) { m.Truncated = true },
-		"wrong-ip":  func(m *dns.Msg) { m.Answer[0].(*dns.A).A = net.ParseIP("192.0.2.11") },
+		// An answer without an A record (here a CNAME alone) is not an answer for the probe.
+		"cname-only": func(m *dns.Msg) {
+			m.Answer = []dns.RR{&dns.CNAME{Hdr: dns.RR_Header{Name: m.Question[0].Name, Rrtype: dns.TypeCNAME, Class: dns.ClassINET}, Target: "elsewhere.example."}}
+		},
+		"wrong-ip": func(m *dns.Msg) { m.Answer[0].(*dns.A).A = net.ParseIP("192.0.2.11") },
 		"wrong-name": func(m *dns.Msg) {
 			m.Answer[0].Header().Name = "other.example."
 		},

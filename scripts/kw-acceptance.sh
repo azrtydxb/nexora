@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
 # Run the kw acceptance tests (TestKwSmoke, TestKwSmokeM4, TestKwSmokeM8, TestKwFullProduct, TestKwFilterCategories, TestKwSmokeAI, TestKwQueryLogBackends)
-# in the dev pod against the live deployment. By default the deployment is the two-engine topology
-# (two scheduled engines, one per DNS VIP). --paired checks the four-engine paired topology instead.
+# in the dev pod against the live deployment. By default the deployment is the four-engine paired
+# topology. --two-engine checks the two-engine topology (two scheduled engines, one per DNS VIP) instead.
 # TestKwFilterCategories writes per-engine filter index memory and decision time to
 # /work/kw-filter-categories.json in the toolbox pod.
-#   scripts/kw-acceptance.sh [--paired] [go test -run pattern]   # default 'TestKwSmoke|TestKwSmokeM8|TestKwFullProduct|TestKwFilterCategories|TestKwSmokeAI|TestKwQueryLogBackends'
+#   scripts/kw-acceptance.sh [--two-engine] [go test -run pattern]   # default 'TestKwSmoke|TestKwSmokeM8|TestKwFullProduct|TestKwFilterCategories|TestKwSmokeAI|TestKwQueryLogBackends'
 set -euo pipefail
-topology=two-engine
-engines=2
-if [ "${1:-}" = --paired ]; then
-	topology=paired
-	engines=4
+topology=paired
+engines=4
+if [ "${1:-}" = --two-engine ]; then
+	topology=two-engine
+	engines=2
+	shift
+elif [ "${1:-}" = --paired ]; then
 	shift
 fi
 # Independently pinned inventory: JSON array of {id,node_name,engine_group_id}.
