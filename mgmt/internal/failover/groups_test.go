@@ -78,9 +78,10 @@ func TestPersistence(t *testing.T) {
 		ids[i] = storetest.InsertEngine(t, st, n, store.DefaultEngineGroupID)
 	}
 	var before, after string
-	// Migration 01301 adds a nullable stream token; compare all pre-existing
-	// engine fields, not the additive schema key, across the full migration chain.
-	const inventory = `select jsonb_agg(to_jsonb(e) - 'connection_session' order by id)::text from engines e`
+	// Migrations 01301 (nullable stream token) and 01401 (split DNS capabilities, default
+	// empty) add engine columns; compare all pre-existing engine fields, not the additive
+	// schema keys, across the full migration chain.
+	const inventory = `select jsonb_agg(to_jsonb(e) - 'connection_session' - 'capabilities' order by id)::text from engines e`
 	if err := st.Pool.QueryRow(ctx, inventory).Scan(&before); err != nil {
 		t.Fatal(err)
 	}
