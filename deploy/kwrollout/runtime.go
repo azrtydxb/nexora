@@ -118,15 +118,15 @@ func newSession(ctx context.Context, config RuntimeConfig, client *http.Client, 
 func (s *session) close() { s.guard.close() }
 
 // phase runs one supporting phase of kw-deploy.sh as a child process under the lock.
-// The paired topology is named explicitly; the default two-engine phase needs no flag.
+// The two-engine topology is named explicitly; the default paired phase needs no flag.
 func (s *session) phase(name string) func(context.Context) error {
 	return func(ctx context.Context) error {
 		s.guard.setContext(ctx)
 		s.progress(ctx, "phase "+name)
 		s.config.Report("running guarded deployment phase: " + name)
 		args := []string{filepath.Join(s.config.Root, "scripts/kw-deploy.sh"), "--skip-build", "--tag", s.config.Tag}
-		if s.config.Topology == TopologyPaired {
-			args = append(args, "--paired")
+		if s.config.Topology == TopologyTwoEngine {
+			args = append(args, "--two-engine")
 		}
 		command := commandSpec{Program: "bash", Args: args}
 		command.Env = guardEnvironment(os.Environ(), map[string]string{
@@ -232,6 +232,9 @@ func rolloutPairedWith(ctx context.Context, config RuntimeConfig, client *http.C
 			if err := probe(ctx, FleetDNSProbes(current)); err != nil {
 				return err
 			}
+			if err := sess.reader.CheckVIPServing(ctx, vipGateSettle); err != nil {
+				return err
+			}
 			bound, observed = current, current
 			config.Report("health passed: " + gate.Name)
 			return nil
@@ -262,7 +265,8 @@ func rolloutPairedWith(ctx context.Context, config RuntimeConfig, client *http.C
 			config.Report("applying guarded Helm stage: " + stage.Name)
 			if _, err := execute(stageCtx, commandSpec{Program: "helm", Args: args}); err != nil {
 				// Helm diagnostics can include Secret manifests. Never forward
-				// them; a failed release is diagnosed separately under its lock.
+				// them; report a secret-safe kubectl diagnosis of the management plane instead.
+				config.Report(diagnoseManagement(context.WithoutCancel(ctx), sess.reader.execute))
 				return fmt.Errorf("Helm stage %s failed; lock retained, diagnose Helm status before recovery", stage.Name)
 			}
 			// Helm can report readiness while the old surge pod is still

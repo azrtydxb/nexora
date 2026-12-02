@@ -47,3 +47,27 @@ func TestReleaseLockFlags(t *testing.T) {
 		})
 	}
 }
+
+func TestTopologyFlags(t *testing.T) {
+	for _, tc := range []struct {
+		name, command, topology string
+		twoEngine               bool
+		want                    kwrollout.Topology
+		fails                   bool
+	}{
+		{"deploy defaults to paired", "deploy", "paired", false, kwrollout.TopologyPaired, false},
+		{"deploy --two-engine opts in", "deploy", "paired", true, kwrollout.TopologyTwoEngine, false},
+		{"deploy --topology two-engine", "deploy", "two-engine", false, kwrollout.TopologyTwoEngine, false},
+		{"both flags agree", "deploy", "two-engine", true, kwrollout.TopologyTwoEngine, false},
+		{"check names none", "check", "", false, "", false},
+		{"check --two-engine", "check", "", true, kwrollout.TopologyTwoEngine, false},
+		{"unknown", "deploy", "three", false, "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := resolveTopology(tc.topology, topologyDefault(tc.command), tc.twoEngine)
+			if (err != nil) != tc.fails || got != tc.want {
+				t.Fatalf("got %q, %v", got, err)
+			}
+		})
+	}
+}

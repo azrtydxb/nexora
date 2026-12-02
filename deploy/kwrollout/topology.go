@@ -5,11 +5,11 @@ import (
 	"slices"
 )
 
-// Topology names an approved kw engine layout. The default is two engines, one per
-// client VIP (values-kw.yaml alone). The paired layout (values-pairs.yaml on top of
-// values-kw.yaml) runs four engines with failover pairs; it stays selectable for
-// an explicit guarded paired rollout. The zero value means paired, which is the
-// layout the paired migration code was written against.
+// Topology names an approved kw engine layout. The default is the paired layout
+// (values-pairs.yaml on top of values-kw.yaml): four engines with failover pairs, as the
+// owner decided on 2026-12-01. Two engines, one per client VIP (values-kw.yaml alone), is an
+// explicit opt-in (--two-engine). The zero value means paired, which is the layout the paired
+// migration code was written against.
 type Topology string
 
 const (

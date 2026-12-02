@@ -74,7 +74,7 @@ func TestKwFullProduct(t *testing.T) {
 
 	t.Run("topology", func(t *testing.T) {
 		if env.engines != 2 && env.engines != 4 {
-			t.Fatalf("kw acceptance requires two (default) or four (paired) engines, got %d", env.engines)
+			t.Fatalf("kw acceptance requires four (paired, default) or two (--two-engine) engines, got %d", env.engines)
 		}
 		expectedNames := map[string]bool{}
 		for _, nodes := range kwVIPNodes(env.engines) {
@@ -97,7 +97,7 @@ func TestKwFullProduct(t *testing.T) {
 				t.Errorf("node %s has %d engine records; a restarted pod enrolled again", node, n)
 			}
 		}
-		// The scheduled fleet has one record per engine pod (two by default, four paired),
+		// The scheduled fleet has one record per engine pod (four paired by default, two with --two-engine),
 		// not one per Kubernetes node. Bootstrap must not prune a retired engine's record
 		// out of the connected count either: only scheduled engines may be connected.
 		if len(connectedIDs) != env.engines || len(engines) != env.engines {
@@ -246,8 +246,8 @@ func TestKwFullProduct(t *testing.T) {
 }
 
 // kwVIPNodes lists the engine nodes allowed to answer each kw VIP for the scheduled topology:
-// the default two-engine layout (master-12 for .136, master-13 for .139), or the paired layout,
-// which adds each pair's second member on master-11.
+// the default paired layout (each pair's second member on master-11 beside master-12 for .136
+// and master-13 for .139), or the explicit two-engine layout without the master-11 members.
 func kwVIPNodes(engines int) map[string]map[string]bool {
 	if engines == 4 {
 		return map[string]map[string]bool{

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strconv"
 	"strings"
 	"time"
 
@@ -32,6 +33,10 @@ const txAttempts = 3
 // Store is the management plane's database handle.
 type Store struct {
 	Pool *pgxpool.Pool
+	// MigrateLockTimeout bounds each lock wait of a migration statement and MigrateAdvisoryWait the wait
+	// for the replica-serialising advisory lock. Zero selects DefaultMigrateLockTimeout and
+	// DefaultMigrateAdvisoryWait; tests shorten them.
+	MigrateLockTimeout, MigrateAdvisoryWait time.Duration
 }
 
 // Open creates the connection pool. It does not require the database to be reachable yet.
@@ -69,33 +74,93 @@ func (s *Store) InstallationID(ctx context.Context) (string, error) {
 // Close closes the pool.
 func (s *Store) Close() { s.Pool.Close() }
 
-// Migrate applies every pending migration. Concurrent instances serialise on an advisory lock.
+// Lock waits during migrations. A migration statement that cannot get its lock (an ALTER TABLE queued
+// behind a long or idle-in-transaction session) must fail with an error, not wait forever: on kw
+// 2026-12-01 a blocked ALTER of migration 01307 kept the init container silently running until the
+// Deployment's progress deadline expired, with no log line saying why.
+//
+// The two waits are deliberately different. A migration statement gets DefaultMigrateLockTimeout:
+// contention on a table lock is an anomaly and a short bound surfaces it quickly. The advisory lock
+// that serialises replicas gets the longer DefaultMigrateAdvisoryWait: a replica queued behind
+// another instance that is legitimately applying a large migration is healthy and must keep
+// waiting, but not forever (a leader that hangs, or whose session leaked, would otherwise hold every
+// other replica indefinitely).
+const (
+	DefaultMigrateLockTimeout  = 30 * time.Second
+	DefaultMigrateAdvisoryWait = 10 * time.Minute
+)
+
+// sqlstateLockNotAvailable is raised when lock_timeout expires.
+const sqlstateLockNotAvailable = "55P03"
+
+// Migrate applies every pending migration. Concurrent instances serialise on an advisory lock,
+// waiting at most MigrateAdvisoryWait; every lock a migration statement needs is waited for at most
+// MigrateLockTimeout. Both expire with a clear error rather than a hang.
 func (s *Store) Migrate(ctx context.Context) error {
+	lockTimeout := s.MigrateLockTimeout
+	if lockTimeout <= 0 {
+		lockTimeout = DefaultMigrateLockTimeout
+	}
+	advisoryWait := s.MigrateAdvisoryWait
+	if advisoryWait <= 0 {
+		advisoryWait = DefaultMigrateAdvisoryWait
+	}
 	conn, err := s.Pool.Acquire(ctx)
 	if err != nil {
 		return MapError(err)
 	}
 	defer conn.Release()
-	if _, err := conn.Exec(ctx, "select pg_advisory_lock(hashtext('nexora:migrate'))"); err != nil {
+	defer func() {
+		// Runs before Release: drop the advisory lock and the session setting. A connection that
+		// cannot be cleaned is closed so the pool never hands out a session with a stray lock_timeout.
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_, unlockErr := conn.Exec(cleanup, "select pg_advisory_unlock(hashtext('nexora:migrate'))")
+		_, resetErr := conn.Exec(cleanup, "reset lock_timeout")
+		if unlockErr != nil || resetErr != nil {
+			_ = conn.Conn().Close(cleanup)
+		}
+	}()
+	if _, err := conn.Exec(ctx, fmt.Sprintf("set lock_timeout = %d", advisoryWait.Milliseconds())); err != nil {
 		return MapError(err)
 	}
-	defer func() {
-		_, _ = conn.Exec(context.WithoutCancel(ctx), "select pg_advisory_unlock(hashtext('nexora:migrate'))")
-	}()
+	if _, err := conn.Exec(ctx, "select pg_advisory_lock(hashtext('nexora:migrate'))"); err != nil {
+		if isLockTimeout(err) {
+			return fmt.Errorf("migrate: another instance has held the migration advisory lock for more than %s "+
+				"(find it with pg_locks where locktype = 'advisory'; a hung or leaked session keeps every replica waiting): %w", advisoryWait, err)
+		}
+		return MapError(err)
+	}
 	if err := checkM8MigrationHistory(ctx, conn); err != nil {
 		return err
 	}
 
-	db := stdlib.OpenDBFromPool(s.Pool)
+	// Migrations run on their own connections, every one created with lock_timeout set, so a
+	// blocked statement fails instead of waiting. The advisory lock above already serialises them.
+	cfg := s.Pool.Config().ConnConfig.Copy()
+	if cfg.RuntimeParams == nil {
+		cfg.RuntimeParams = map[string]string{}
+	}
+	cfg.RuntimeParams["lock_timeout"] = strconv.FormatInt(lockTimeout.Milliseconds(), 10)
+	db := stdlib.OpenDB(*cfg)
 	defer db.Close()
 	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
 	if err != nil {
 		return err
 	}
 	if _, err := provider.Up(ctx); err != nil {
+		if isLockTimeout(err) {
+			return fmt.Errorf("migrate: a migration statement waited more than %s for a lock held by another session and was cancelled "+
+				"(find the blocker in pg_stat_activity and pg_locks, typically an idle-in-transaction session; the migration was rolled back and can be retried): %w", lockTimeout, err)
+		}
 		return fmt.Errorf("migrate: %w", MapError(err))
 	}
 	return nil
+}
+
+func isLockTimeout(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == sqlstateLockNotAvailable
 }
 
 // InTx runs fn in a READ COMMITTED transaction and commits it. Serialization failures and

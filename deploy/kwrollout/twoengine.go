@@ -90,6 +90,9 @@ func rolloutTwoEngineWith(ctx context.Context, config RuntimeConfig, client *htt
 			if err := probe(ctx, FleetDNSProbes(current)); err != nil {
 				return err
 			}
+			if err := sess.reader.CheckVIPServing(ctx, vipGateSettle); err != nil {
+				return err
+			}
 			bound, observed = current, current
 			config.Report("health passed: " + gate.Name)
 			return nil
@@ -135,6 +138,23 @@ func rolloutTwoEngineWith(ctx context.Context, config RuntimeConfig, client *htt
 			}
 			return nil
 		},
+		diagnose: func(ctx context.Context) {
+			config.Report(diagnoseManagement(ctx, sess.reader.execute))
+		},
+		restorePods: func(ctx context.Context) error {
+			return sess.restorePods(ctx, probe).restore(ctx)
+		},
+		checkVIPs: func(ctx context.Context) error {
+			// After restoration the whole fleet must be sound again, not just reachable.
+			current, err := sess.reader.inspect(ctx, "", nil)
+			if err != nil {
+				return fmt.Errorf("fleet after rollback: %w", err)
+			}
+			if err := probe(ctx, FleetDNSProbes(current)); err != nil {
+				return fmt.Errorf("DNS after rollback: %w", err)
+			}
+			return sess.reader.CheckVIPServing(ctx, vipRollbackSettle)
+		},
 		rollback: func(ctx context.Context, revision int) error {
 			if err := sess.ownership(ctx); err != nil {
 				return fmt.Errorf("ownership before rollback: %w", err)
@@ -168,6 +188,14 @@ type twoEngineOps struct {
 	rollout func(context.Context) error
 	// rollback returns the release to the given revision under the retained lock.
 	rollback func(context.Context, int) error
+	// diagnose reports why the failed upgrade failed. It runs before the rollback, which
+	// would otherwise destroy the evidence. Optional; it must not return secrets.
+	diagnose func(context.Context)
+	// restorePods recreates every engine pod that no longer matches the rolled-back
+	// templates: helm rollback restores templates, and OnDelete DaemonSets keep old pods.
+	restorePods func(context.Context) error
+	// checkVIPs verifies the whole fleet and the VIP invariant after the restoration.
+	checkVIPs func(context.Context) error
 }
 
 // runTwoEngine sequences a two-engine rollout inside the shared monitored guard. A failure after
@@ -181,12 +209,28 @@ func runTwoEngine(ctx context.Context, s steps, ops twoEngineOps) error {
 			return cause
 		}
 		rolledBack = true
-		rbCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Minute)
+		rbCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Minute)
 		defer cancel()
+		if ops.diagnose != nil {
+			ops.diagnose(rbCtx)
+		}
 		if err := ops.rollback(rbCtx, revision); err != nil {
 			return errors.Join(cause, fmt.Errorf("rollback (lock retained): %w", err))
 		}
-		return fmt.Errorf("%w; rolled back to Helm revision %d (lock retained)", cause, revision)
+		// The release is back, but OnDelete engine pods still run the failed template.
+		var restoreErr, vipErr error
+		if ops.restorePods != nil {
+			if restoreErr = ops.restorePods(rbCtx); restoreErr != nil {
+				restoreErr = fmt.Errorf("engine pods were not restored to the rolled-back templates: %w", restoreErr)
+			}
+		}
+		if ops.checkVIPs != nil {
+			vipErr = ops.checkVIPs(rbCtx)
+		}
+		if restoreErr != nil || vipErr != nil {
+			return errors.Join(cause, fmt.Errorf("rolled back to Helm revision %d but the fleet is not healthy (lock retained)", revision), restoreErr, vipErr)
+		}
+		return fmt.Errorf("%w; rolled back to Helm revision %d, engine pods restored and VIPs verified (lock retained)", cause, revision)
 	}
 	err := monitored(ctx, s, func(ctx context.Context) error {
 		if err := twoEngineBody(ctx, s, ops, &revision, &attempted); err != nil {
@@ -440,6 +484,22 @@ func (c *probeCounts) String() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return fmt.Sprintf("DNS probe counts: %d rounds (%d failed), %d transport queries (%d failed)", c.rounds, c.failedRounds, c.queries, c.failedQry)
+}
+
+// restorePods builds the pod restorer of a rollback. Between pods it re-runs the VIP DNS probes
+// and the VIP invariant; the full fleet check runs once after the last pod. The lock is
+// re-verified before every deletion.
+func (s *session) restorePods(ctx context.Context, probe func(context.Context, []DNSProbe) error) podRestorer {
+	return podRestorer{
+		execute: s.reader.execute, ownership: s.ownership, report: s.config.Report,
+		poll: 3 * time.Second, timeout: 5 * time.Minute,
+		verify: func(ctx context.Context) error {
+			if err := probe(ctx, VIPDNSProbes()); err != nil {
+				return err
+			}
+			return s.reader.CheckVIPServing(ctx, vipRollbackSettle)
+		},
+	}
 }
 
 // twoEngineUpgradeArgs is the live two-engine helm upgrade. --api-versions is a

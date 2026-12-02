@@ -1,20 +1,21 @@
 #!/usr/bin/env bash
-# Upgrade the existing kw release. The default topology is two engines, one per DNS VIP, from
-# values-kw.yaml alone. --paired keeps the guarded four-engine workflow (values-kw.yaml plus the
-# values-pairs.yaml overlay). Both build committed images, then hold one non-expiring lock and DNS
+# Upgrade the existing kw release. The default topology is the four-engine paired layout
+# (values-kw.yaml plus the values-pairs.yaml overlay): the owner decision of 2026-12-01 keeps kw on
+# four engines. --two-engine is an explicit opt-in for the two-engine layout (values-kw.yaml alone).
+# --paired is accepted as a synonym of the default. Both build committed images, then hold one non-expiring lock and DNS
 # monitor over supporting resources, the release change and bootstrap. Failures retain the lock
 # for diagnosis. A failed two-engine release is rolled back to the revision deployed before it.
 # Sampled DNS success is not a zero-loss guarantee.
 # Fresh installation and legacy kubectl-to-Helm adoption are intentionally refused:
 # they require a separate bootstrap workflow without an existing healthy fleet.
-#   scripts/kw-deploy.sh [--paired] [--tag TAG] [--skip-build]
+#   scripts/kw-deploy.sh [--two-engine] [--tag TAG] [--skip-build]
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 ctx="${NEXORA_KW_CONTEXT:-kw}"
 ns=nexora
 tag=""
 build=1
-topology=two-engine
+topology=paired
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--tag)
@@ -29,8 +30,12 @@ while [ $# -gt 0 ]; do
 		topology=paired
 		shift
 		;;
+	--two-engine)
+		topology=two-engine
+		shift
+		;;
 	*)
-		echo "usage: $0 [--paired] [--tag TAG] [--skip-build]" >&2
+		echo "usage: $0 [--two-engine] [--tag TAG] [--skip-build]" >&2
 		exit 2
 		;;
 	esac
@@ -92,7 +97,7 @@ if [ "$phase" = outer ]; then
 	exit 0
 fi
 
-# Chart values of the selected topology. The two-engine release is values-kw.yaml alone.
+# Chart values of the selected topology. The paired release adds values-pairs.yaml; two-engine is values-kw.yaml alone.
 values=(-f "$kw/values-kw.yaml")
 if [ "$topology" = paired ]; then
 	values+=(-f "$kw/values-pairs.yaml")

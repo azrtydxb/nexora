@@ -2091,21 +2091,38 @@ from a clean worktree of HEAD (tag `sha-<7>`), then upgrades the existing instal
 under a release-scoped lock and DNS monitor. Supporting manifests and bootstrap
 check the same owner before each Kubernetes/API call. Fresh installation and legacy
 resource adoption are refused by this upgrade-only path. The default target is the
-two-engine topology (`deploy/kw/values-kw.yaml` alone); `--paired` adds the overlay
-`deploy/kw/values-pairs.yaml` for the four-engine topology. Raw Helm bypasses the required sequencing and must not be used.
+paired four-engine topology (`deploy/kw/values-kw.yaml` plus the overlay
+`deploy/kw/values-pairs.yaml`); the owner decision of 2026-12-01 keeps kw on four engines.
+`--two-engine` is an explicit opt-in for the two-engine topology (`values-kw.yaml` alone).
+Raw Helm bypasses the required sequencing and must not be used.
 
 ```sh
-scripts/kw-preflight.sh --topology two-engine
-scripts/kw-deploy.sh               # two engines (default): one guarded upgrade, DNS monitored, rollback on failure
-scripts/kw-deploy.sh --paired      # four engines: the guarded paired workflow
-scripts/kw-acceptance.sh           # expects two scheduled engines
-scripts/kw-acceptance.sh --paired  # expects four
+scripts/kw-preflight.sh --topology paired
+scripts/kw-deploy.sh                # four engines (default): the guarded paired workflow
+scripts/kw-deploy.sh --two-engine   # opt-in: one guarded upgrade, DNS monitored, rollback on failure
+scripts/kw-acceptance.sh            # expects four scheduled engines
+scripts/kw-acceptance.sh --two-engine  # expects two
 ```
 
-Two-engine (default): one guarded `helm upgrade --wait` surge-rolls both engines while DNS is monitored
-throughout; a failed Helm step, failed gate or lost DNS query rolls the release back to the revision deployed
-before the run. Paired (`--paired`): all four engines stay frozen by default, and the orchestrator admits one
-named workload at a time after verifying its partner. On interruption, inspect the retained
+Paired (default): all four engines stay frozen by default, and the orchestrator admits one
+named workload at a time after verifying its partner. Two-engine (`--two-engine`): one guarded
+`helm upgrade --wait` surge-rolls both engines while DNS is monitored throughout; a failed Helm step,
+failed gate or lost DNS query rolls the release back to the revision deployed before the run.
+
+**Rollback restores pods, and VIPs are checked on the node that announces them.** `helm rollback` restores
+DaemonSet templates only; `OnDelete` engine DaemonSets keep running the pods of the failed upgrade, and those
+pods may lack the `nexora.io/failover-pair` label the VIP Services select. This blacked out both VIPs for about
+9.5 hours on 2026-12-01 (`externalTrafficPolicy: Local`, with the Cilium lease holders on nodes that no longer
+had a selected endpoint) while in-cluster probes stayed green. After every rollback kw-rollout therefore (1) reports
+a secret-safe diagnosis of the failure first (`nexora-mgmt` pod and init container states, the last 20 lines of the
+`migrate` container, Deployment conditions; never Helm output), (2) recreates every `OnDelete` engine pod whose
+`controller-revision-hash` differs from its DaemonSet's current revision, one at a time, waiting for Ready and
+re-probing the VIPs between pods, and (3) checks that each VIP Service has a ready endpoint on the node holding its
+`cilium-l2announce-nexora-<service>` lease. The same check runs in every health gate. Failure exits non-zero with
+`VIPS MAY BE DOWN`, naming the Service and the lease holder; treat it as an outage in progress. Deleting a pod whose node
+holds a lease with no other local endpoint is itself a brief outage (about 17 s on 2026-12-01): the restoration
+touches only pods that do not match the rolled-back template. Management migrations wait at most 30 s for any lock and
+10 min for the replica-serialising advisory lock (`nexora-mgmt` `migrate` fails with a message naming the cause instead of hanging). On interruption, inspect the retained
 `nexora-deploy-lock`, Helm history/status and actual pod/endpoint identities before
 manual recovery; never clear ownership just because a client process timed out.
 
