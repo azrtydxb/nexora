@@ -52,6 +52,7 @@ fn record(rcode: u8) -> QueryRecord {
         rpz_zone: NO_RPZ_ZONE,
         acl_refused: 0,
         upstream_raced: 1,
+        auth_view: None,
     }
 }
 

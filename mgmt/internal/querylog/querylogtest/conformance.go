@@ -150,6 +150,47 @@ func Run(tb testing.TB, run string, base time.Time, h Harness) {
 		}
 	})
 
+	sub(tb, "zone-views", func(tb testing.TB) {
+		one := func(q querylog.Query, what string) querylog.Record {
+			tb.Helper()
+			got := search(tb, q)
+			if len(got) != 1 {
+				tb.Fatalf("%s: %d records %v, want 1", what, len(got), names(got))
+			}
+			return got[0]
+		}
+		r := one(with(func(q *querylog.Query) { q.ZoneIDs = []string{"z-int"} }), "zone z-int")
+		if r.Name != name("view-int") || r.ZoneFamilyID != "f1" || r.ViewName != "internal" || r.ConfigRevision != 3 {
+			tb.Errorf("view record: %+v", r)
+		}
+		if got := search(tb, with(func(q *querylog.Query) { q.ViewNames = []string{"internal"} })); !sameNames(got, name("view-int"), name("view-other")) {
+			tb.Errorf("view internal: %v", names(got))
+		}
+		r = one(with(func(q *querylog.Query) { q.ViewNames = []string{querylog.DefaultViewName} }), "view default")
+		if r.Name != name("view-default") || r.ZoneID != "z-def" {
+			tb.Errorf("default view record: %+v", r)
+		}
+		if got := search(tb, with(func(q *querylog.Query) { q.FamilyIDs = []string{"f1"} })); !sameNames(got, name("view-int"), name("view-default")) {
+			tb.Errorf("family f1: %v", names(got))
+		}
+		if got := search(tb, with(func(q *querylog.Query) { q.FamilyIDs, q.ViewNames = []string{"f1"}, []string{"internal"} })); !sameNames(got, name("view-int")) {
+			tb.Errorf("family f1 and view internal: %v", names(got))
+		}
+		// A refusal keeps its view; records without view attributes match no view filter and read
+		// back empty.
+		r = one(with(func(q *querylog.Query) { q.ZoneIDs = []string{"z-oth"} }), "zone z-oth")
+		if r.RCode != "REFUSED" || r.ACLRefused != "authoritative" || r.ViewName != "internal" {
+			tb.Errorf("refused view record: %+v", r)
+		}
+		r = one(with(func(q *querylog.Query) { q.Name = "edge-from-" + run }), "legacy record")
+		if r.ZoneID != "" || r.ZoneFamilyID != "" || r.ViewName != "" || r.ConfigRevision != 0 {
+			tb.Errorf("record without a view: %+v", r)
+		}
+		if got := search(tb, with(func(q *querylog.Query) { q.ViewNames = []string{"absent"} })); len(got) != 0 {
+			tb.Errorf("view absent: %v", names(got))
+		}
+	})
+
 	sub(tb, "policy-group-global", func(tb testing.TB) {
 		got := search(tb, with(func(q *querylog.Query) { q.PolicyGroups = []string{querylog.GlobalPolicyGroup} }))
 		if len(got) != want-2 || slices.ContainsFunc(got, func(r querylog.Record) bool { return r.PolicyGroupID != "" }) {

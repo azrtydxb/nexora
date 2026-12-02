@@ -195,6 +195,7 @@ pub fn fast(
     // The view is selected once; the ACL, the answer and every glue lookup use it. A family without
     // named views costs one `Option` check here.
     let zone: &Zone = family.select(client.ip());
+    rec.auth_view = Some(Arc::clone(&zone.ident));
     // Transfers keep their own transfer ACL and are not subject to allow-query.
     if q.qtype != T_AXFR && q.qtype != T_IXFR && !query_allowed(rt, zone, client, rec) {
         return AuthOutcome::Reply(wire::write_rcode_reply(view, wire::RCODE_REFUSED, out, opt));
@@ -236,7 +237,10 @@ pub fn fast(
             }
             AuthOutcome::Reply(n)
         }
-        Served::NotHosted => AuthOutcome::NotHosted,
+        Served::NotHosted => {
+            rec.auth_view = None;
+            AuthOutcome::NotHosted
+        }
     }
 }
 
@@ -354,6 +358,7 @@ fn signed_query(
     out: &mut [u8],
     rec: &mut QueryRecord,
 ) -> AuthOutcome {
+    rec.auth_view = Some(Arc::clone(&zone.ident));
     if !query_allowed(rt, zone, client, rec) {
         return error_reply(packet, wire::RCODE_REFUSED, out);
     }

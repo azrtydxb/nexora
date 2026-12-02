@@ -131,6 +131,14 @@ func recordFromAttributes(attrs []*commonpb.KeyValue) Record {
 			r.ACLRefused = v.GetStringValue()
 		case "nexora.upstream_raced":
 			r.UpstreamsRaced = v.GetIntValue()
+		case "nexora.zone.id":
+			r.ZoneID = v.GetStringValue()
+		case "nexora.zone.family_id":
+			r.ZoneFamilyID = v.GetStringValue()
+		case "nexora.zone.view":
+			r.ViewName = v.GetStringValue()
+		case "nexora.zone.config_revision":
+			r.ConfigRevision = v.GetIntValue()
 		}
 	}
 	return r
@@ -234,5 +242,6 @@ func matches(r Record, q Query, lowerName string, groups []string) bool {
 		(lowerName == "" || strings.Contains(strings.ToLower(r.Name), lowerName)) &&
 		in(r.QType, q.QTypes) && in(r.RCode, q.RCodes) && in(r.Cache, q.Caches) &&
 		in(r.Filter, q.Filters) && in(r.Category, q.Categories) && in(r.Source, q.Sources) &&
-		in(r.ListID, q.ListIDs) && in(r.PolicyGroupID, groups) && in(r.EngineID, q.EngineIDs)
+		in(r.ListID, q.ListIDs) && in(r.PolicyGroupID, groups) && in(r.EngineID, q.EngineIDs) &&
+		in(r.ZoneID, q.ZoneIDs) && in(r.ZoneFamilyID, q.FamilyIDs) && in(r.ViewName, q.ViewNames)
 }

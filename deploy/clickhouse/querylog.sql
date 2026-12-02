@@ -48,6 +48,10 @@ CREATE TABLE IF NOT EXISTS nexora.querylog (
     `Transport` LowCardinality(String) MATERIALIZED LogAttributes['nexora.transport'],
     `EngineID` String MATERIALIZED if(LogAttributes['nexora.engine.id'] != '', LogAttributes['nexora.engine.id'], ResourceAttributes['nexora.engine.id']) CODEC(ZSTD(1)),
     `DurationUS` Int64 MATERIALIZED toInt64OrZero(LogAttributes['nexora.duration_us']),
+    `ZoneID` String MATERIALIZED LogAttributes['nexora.zone.id'] CODEC(ZSTD(1)),
+    `ZoneFamilyID` String MATERIALIZED LogAttributes['nexora.zone.family_id'] CODEC(ZSTD(1)),
+    `ViewName` LowCardinality(String) MATERIALIZED LogAttributes['nexora.zone.view'],
+    `ConfigRevision` Int64 MATERIALIZED toInt64OrZero(LogAttributes['nexora.zone.config_revision']),
     INDEX idx_name lower(Name) TYPE ngrambf_v1(3, 65536, 3, 0) GRANULARITY 1,
     INDEX idx_client Client TYPE bloom_filter(0.01) GRANULARITY 1
 ) ENGINE = MergeTree
@@ -55,3 +59,12 @@ PARTITION BY toDate(Timestamp)
 ORDER BY (toStartOfFiveMinutes(Timestamp), ServiceName, Timestamp)
 TTL toDateTime(Timestamp) + INTERVAL 7 DAY
 SETTINGS index_granularity = 8192, ttl_only_drop_parts = 1;
+
+-- Split-horizon DNS (view attribution). A table created before views existed lacks these columns;
+-- adding a MATERIALIZED column is metadata-only and reads of older parts compute it from
+-- LogAttributes, so records logged before views existed read back with empty ZoneID, ZoneFamilyID
+-- and ViewName and ConfigRevision 0. A fresh table already has them (the ALTERs are no-ops).
+ALTER TABLE nexora.querylog ADD COLUMN IF NOT EXISTS `ZoneID` String MATERIALIZED LogAttributes['nexora.zone.id'] CODEC(ZSTD(1));
+ALTER TABLE nexora.querylog ADD COLUMN IF NOT EXISTS `ZoneFamilyID` String MATERIALIZED LogAttributes['nexora.zone.family_id'] CODEC(ZSTD(1));
+ALTER TABLE nexora.querylog ADD COLUMN IF NOT EXISTS `ViewName` LowCardinality(String) MATERIALIZED LogAttributes['nexora.zone.view'];
+ALTER TABLE nexora.querylog ADD COLUMN IF NOT EXISTS `ConfigRevision` Int64 MATERIALIZED toInt64OrZero(LogAttributes['nexora.zone.config_revision']);

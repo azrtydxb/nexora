@@ -68,6 +68,7 @@ var clickHouseRecordColumns = []struct{ json, column string }{
 	{"policy_group", "PolicyGroupID"}, {"rpz_zone", "RPZZoneID"}, {"rpz_action", "RPZAction"},
 	{"acl_refused", "ACLRefused"}, {"upstreams_raced", "UpstreamsRaced"}, {"upstream", "Upstream"},
 	{"transport", "Transport"}, {"engine_id", "EngineID"}, {"duration_us", "DurationUS"},
+	{"zone_id", "ZoneID"}, {"zone_family_id", "ZoneFamilyID"}, {"view_name", "ViewName"}, {"config_revision", "ConfigRevision"},
 }
 
 // clickHouseTopColumns maps each top list field to its table column.
@@ -107,6 +108,10 @@ type chRow struct {
 	Transport      string `json:"transport"`
 	EngineID       string `json:"engine_id"`
 	DurationUS     chInt  `json:"duration_us"`
+	ZoneID         string `json:"zone_id"`
+	ZoneFamilyID   string `json:"zone_family_id"`
+	ViewName       string `json:"view_name"`
+	ConfigRevision chInt  `json:"config_revision"`
 }
 
 // chInt is a 64-bit integer that ClickHouse writes as a JSON number or a decimal string.
@@ -172,6 +177,7 @@ func (c *ClickHouse) Search(ctx context.Context, q Query) (Page, error) {
 			ListID: r.ListID, Category: r.Category, Source: r.Source, Rule: r.Rule, PolicyGroupID: r.PolicyGroup,
 			RPZZoneID: r.RPZZone, RPZAction: r.RPZAction, ACLRefused: r.ACLRefused,
 			UpstreamsRaced: int64(r.UpstreamsRaced), DurationUS: int64(r.DurationUS),
+			ZoneID: r.ZoneID, ZoneFamilyID: r.ZoneFamilyID, ViewName: r.ViewName, ConfigRevision: int64(r.ConfigRevision),
 		})
 	}
 	return page, nil
@@ -261,6 +267,7 @@ func clickHouseWhere(q Query) ([]string, map[string]string) {
 		{"QType", "qtypes", q.QTypes}, {"RCode", "rcodes", q.RCodes}, {"Cache", "caches", q.Caches},
 		{"Filter", "filters", q.Filters}, {"Category", "categories", q.Categories}, {"Source", "sources", q.Sources},
 		{"ListID", "list_ids", q.ListIDs}, {"EngineID", "engine_ids", q.EngineIDs}, {"PolicyGroupID", "policy_groups", groups},
+		{"ZoneID", "zone_ids", q.ZoneIDs}, {"ZoneFamilyID", "zone_family_ids", q.FamilyIDs}, {"ViewName", "view_names", q.ViewNames},
 	} {
 		if len(f.values) > 0 {
 			clauses = append(clauses, f.column+" IN {"+f.param+":Array(String)}")
