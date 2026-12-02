@@ -22,9 +22,16 @@ type Query struct {
 	From, To                                                                               time.Time
 	Client, Name                                                                           string
 	QTypes, RCodes, Caches, Filters, Categories, Sources, ListIDs, PolicyGroups, EngineIDs []string
-	Limit                                                                                  int
-	Cursor                                                                                 string
+	// ZoneIDs, FamilyIDs and ViewNames select authoritative queries by the zone view that answered
+	// them. ViewNames holds "default" for the default view; records without a view (recursive and
+	// filtered queries, and records logged before views existed) match none of them.
+	ZoneIDs, FamilyIDs, ViewNames []string
+	Limit                         int
+	Cursor                        string
 }
+
+// DefaultViewName is the Record.ViewName and ViewNames value of a zone's default view.
+const DefaultViewName = "default"
 
 // GlobalPolicyGroup is the PolicyGroups value that matches records without a policy group.
 const GlobalPolicyGroup = "global"
@@ -40,6 +47,12 @@ type Record struct {
 	Source, Rule, PolicyGroupID, RPZZoneID, RPZAction, ACLRefused string
 	UpstreamsRaced                                                int64
 	DurationUS                                                    int64
+	// ZoneID, ZoneFamilyID and ViewName attribute an authoritative query to the concrete zone view
+	// that answered or refused it (ViewName is DefaultViewName for the default view);
+	// ConfigRevision is that view's configuration revision. All are zero for recursive and
+	// filtered queries and for records logged before views existed.
+	ZoneID, ZoneFamilyID, ViewName string
+	ConfigRevision                 int64
 }
 
 // EscapeWildcard escapes \, * and ? for an OpenSearch wildcard value.
@@ -77,17 +90,18 @@ type TopQuery struct {
 	Filters                                                                       []string
 	Client, Name                                                                  string
 	QTypes, RCodes, Caches, Categories, Sources, ListIDs, PolicyGroups, EngineIDs []string
+	ZoneIDs, FamilyIDs, ViewNames                                                 []string
 	Limit                                                                         int
 }
 
 // SearchQuery returns the aggregation predicates without search paging or a record limit.
 func (q TopQuery) SearchQuery() Query {
-	return Query{From: q.From, To: q.To, Client: q.Client, Name: q.Name, QTypes: q.QTypes, RCodes: q.RCodes, Caches: q.Caches, Filters: q.Filters, Categories: q.Categories, Sources: q.Sources, ListIDs: q.ListIDs, PolicyGroups: q.PolicyGroups, EngineIDs: q.EngineIDs}
+	return Query{From: q.From, To: q.To, Client: q.Client, Name: q.Name, QTypes: q.QTypes, RCodes: q.RCodes, Caches: q.Caches, Filters: q.Filters, Categories: q.Categories, Sources: q.Sources, ListIDs: q.ListIDs, PolicyGroups: q.PolicyGroups, EngineIDs: q.EngineIDs, ZoneIDs: q.ZoneIDs, FamilyIDs: q.FamilyIDs, ViewNames: q.ViewNames}
 }
 
 // TopQuery returns the full search predicates as an aggregation request, ignoring paging.
 func (q Query) TopQuery(field TopField, limit int) TopQuery {
-	return TopQuery{From: q.From, To: q.To, Client: q.Client, Name: q.Name, QTypes: q.QTypes, RCodes: q.RCodes, Caches: q.Caches, Filters: q.Filters, Categories: q.Categories, Sources: q.Sources, ListIDs: q.ListIDs, PolicyGroups: q.PolicyGroups, EngineIDs: q.EngineIDs, Field: field, Limit: limit}
+	return TopQuery{From: q.From, To: q.To, Client: q.Client, Name: q.Name, QTypes: q.QTypes, RCodes: q.RCodes, Caches: q.Caches, Filters: q.Filters, Categories: q.Categories, Sources: q.Sources, ListIDs: q.ListIDs, PolicyGroups: q.PolicyGroups, EngineIDs: q.EngineIDs, ZoneIDs: q.ZoneIDs, FamilyIDs: q.FamilyIDs, ViewNames: q.ViewNames, Field: field, Limit: limit}
 }
 
 // TopEntry is one key of a top list with its record count.

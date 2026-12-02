@@ -275,8 +275,8 @@ func TestClickHouseSchemaHasAdapterColumns(t *testing.T) {
 			t.Errorf("querylog.sql lacks column %s (has %v)", c, cols)
 		}
 	}
-	if strings.Contains(sql, "create_schema") || strings.Count(sql, "IF NOT EXISTS") != 2 ||
+	if strings.Contains(sql, "create_schema") || strings.Count(sql, "IF NOT EXISTS") != 6 ||
 		!strings.Contains(sql, "TTL toDateTime(Timestamp) + INTERVAL 7 DAY") || !strings.Contains(sql, "ngrambf_v1") {
-		t.Error("querylog.sql misses IF NOT EXISTS twice, the 7-day TTL or the ngram index, or mentions create_schema")
+		t.Error("querylog.sql misses IF NOT EXISTS on the database, table and four view columns, the 7-day TTL or the ngram index, or mentions create_schema")
 	}
 }

@@ -1,6 +1,7 @@
 //! Fixed-size query records with small shared identities, pushed lock-free by workers.
 
 use super::metrics::{Metrics, Signal};
+use crate::authoritative::zone::ViewIdent;
 use crate::edns::Transport;
 use crate::filter::index::ListMeta;
 use crate::wire::NameKey;
@@ -136,7 +137,14 @@ pub struct QueryRecord {
     pub acl_refused: u8,
     /// Upstreams raced for the answer; 1 unless a parallel race ran.
     pub upstream_raced: u8,
+    /// The zone view an authoritative query was answered (or refused) from; `None` for recursive,
+    /// filtered and other non-authoritative queries. An `Arc` clone of the zone's own identity, so
+    /// recording it never allocates.
+    pub auth_view: Option<Arc<ViewIdent>>,
 }
+
+/// `nexora.zone.view` value of the default view (its `ViewIdent::view_name` is empty).
+pub const DEFAULT_VIEW_NAME: &str = "default";
 
 /// `QueryRecord.route` names.
 pub const ROUTE_NAMES: [&str; 3] = ["forward", "recursive", "forward_zone"];

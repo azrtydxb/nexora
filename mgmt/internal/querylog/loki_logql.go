@@ -27,6 +27,10 @@ const (
 	lokiRPZZone      = "nexora_rpz_zone"
 	lokiRPZAction    = "nexora_rpz"
 	lokiACLRefused   = "nexora_acl_refused"
+	lokiZoneID       = "nexora_zone_id"
+	lokiZoneFamily   = "nexora_zone_family_id"
+	lokiZoneView     = "nexora_zone_view"
+	lokiZoneRevision = "nexora_zone_config_revision"
 	lokiUpstream     = "nexora_upstream"
 	lokiRaced        = "nexora_upstream_raced"
 	lokiTransport    = "nexora_transport"
@@ -71,6 +75,7 @@ func lokiStages(q Query) string {
 	}{
 		{lokiQType, q.QTypes}, {lokiRCode, q.RCodes}, {lokiCache, q.Caches}, {lokiCategory, q.Categories},
 		{lokiSource, q.Sources}, {lokiListID, q.ListIDs}, {lokiEngineID, q.EngineIDs}, {lokiPolicyGroup, groups},
+		{lokiZoneID, q.ZoneIDs}, {lokiZoneFamily, q.FamilyIDs}, {lokiZoneView, q.ViewNames},
 	} {
 		if len(f.values) > 0 {
 			b.WriteString(" | " + f.label + "=~" + lokiQuote(lokiAny(f.values)))
@@ -149,6 +154,7 @@ func recordFromLoki(ts int64, md map[string]string) Record {
 		Filter: md[lokiFilter], Upstream: md[lokiUpstream], Transport: md[lokiTransport], EngineID: md[lokiEngineID],
 		ListID: md[lokiListID], Category: md[lokiCategory], Source: md[lokiSource], Rule: md[lokiRule],
 		PolicyGroupID: md[lokiPolicyGroup], RPZZoneID: md[lokiRPZZone], RPZAction: md[lokiRPZAction],
+		ZoneID: md[lokiZoneID], ZoneFamilyID: md[lokiZoneFamily], ViewName: md[lokiZoneView], ConfigRevision: integer(lokiZoneRevision),
 		ACLRefused: md[lokiACLRefused], UpstreamsRaced: integer(lokiRaced), DurationUS: integer(lokiDurationUS),
 	}
 	if r.Filter == "" {

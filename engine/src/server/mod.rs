@@ -323,6 +323,7 @@ impl Scope<'_> {
             rpz_zone: NO_RPZ_ZONE,
             acl_refused: ACL_NONE,
             upstream_raced: 1,
+            auth_view: None,
         }
     }
 
