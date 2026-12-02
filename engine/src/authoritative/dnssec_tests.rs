@@ -38,10 +38,7 @@ fn ask(set: &AuthSet, name: &str, qtype: RecordType, dnssec_ok: bool) -> Message
         set,
         &q,
         &mut out,
-        Limits {
-            max_len: 16384,
-            recursion_available: false,
-        },
+        Limits::new(16384, false, std::net::Ipv4Addr::LOCALHOST.into()),
     ) {
         Served::Done(n) => Message::from_vec(&out[..n]).unwrap(),
         Served::NotHosted => panic!("not hosted"),
@@ -268,10 +265,7 @@ fn truncates_when_proofs_do_not_fit() {
         &s,
         &q,
         &mut out,
-        Limits {
-            max_len: 300,
-            recursion_available: false,
-        },
+        Limits::new(300, false, std::net::Ipv4Addr::LOCALHOST.into()),
     ) else {
         panic!("not hosted");
     };

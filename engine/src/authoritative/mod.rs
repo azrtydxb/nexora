@@ -35,6 +35,8 @@ mod notify_out_tests;
 #[cfg(test)]
 mod update_tests;
 #[cfg(test)]
+mod view_tests;
+#[cfg(test)]
 mod xfr_tests;
 #[cfg(test)]
 mod zone_tests;
