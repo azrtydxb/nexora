@@ -37,7 +37,8 @@ const usage = `usage:
   perfgate load --target ADDR --names N --seconds S --clients C --threads T --out FILE
   perfgate compare --base A1.json,A2.json,... --head B1.json,B2.json,... --max-drop 0.05  (Ai and Bi: round i)
   perfgate absolute --result FILE --min-qps 1000000 --max-p99 500us
-  perfgate filter-compare --base A1.json,... --head B1.json,... --max-regress 0.05  (filter_bench --json, round i)`
+  perfgate filter-compare --base A1.json,... --head B1.json,... --max-regress 0.05  (filter_bench --json, round i)
+  perfgate auth-gate --base BIN --head BIN [--rounds 9] [--max-regress 0.05] [--aa] [--summary FILE]  (auth_answer_bench binaries)`
 
 func main() {
 	if len(os.Args) < 2 {
@@ -58,6 +59,8 @@ func main() {
 		err = cmdCompare(os.Args[2:])
 	case "absolute":
 		err = cmdAbsolute(os.Args[2:])
+	case "auth-gate":
+		err = cmdAuthGate(ctx, os.Args[2:])
 	case "filter-compare":
 		err = cmdFilterCompare(os.Args[2:])
 	default:
