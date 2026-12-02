@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"strconv"
 	"strings"
 	"time"
 
@@ -135,14 +134,9 @@ func (s *Store) Migrate(ctx context.Context) error {
 		return err
 	}
 
-	// Migrations run on their own connections, every one created with lock_timeout set, so a
-	// blocked statement fails instead of waiting. The advisory lock above already serialises them.
-	cfg := s.Pool.Config().ConnConfig.Copy()
-	if cfg.RuntimeParams == nil {
-		cfg.RuntimeParams = map[string]string{}
-	}
-	cfg.RuntimeParams["lock_timeout"] = strconv.FormatInt(lockTimeout.Milliseconds(), 10)
-	db := stdlib.OpenDB(*cfg)
+	// Migrations run on their own connections, every one with lock_timeout set, so a blocked
+	// statement fails instead of waiting. The advisory lock above already serialises them.
+	db := stdlib.OpenDB(*migrateConnConfig(s.Pool.Config().ConnConfig), stdlib.OptionAfterConnect(setLockTimeout(lockTimeout)))
 	defer db.Close()
 	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
 	if err != nil {
@@ -156,6 +150,23 @@ func (s *Store) Migrate(ctx context.Context) error {
 		return fmt.Errorf("migrate: %w", MapError(err))
 	}
 	return nil
+}
+
+// migrateConnConfig is the connection config of the migration connections: the pool's, unchanged.
+// lock_timeout must NOT travel as a startup parameter: PgBouncer (kw reaches Postgres through
+// shared-pg-pooler-session) rejects unknown startup parameters with "FATAL: unsupported startup
+// parameter: lock_timeout" (SQLSTATE 08P01), so every migration connection failed on kw 2026-12-02.
+func migrateConnConfig(pool *pgx.ConnConfig) *pgx.ConnConfig {
+	return pool.Copy()
+}
+
+// setLockTimeout sets lock_timeout with a SET right after connecting, which a session-mode pooler
+// passes through and keeps for this client session.
+func setLockTimeout(d time.Duration) func(context.Context, *pgx.Conn) error {
+	return func(ctx context.Context, c *pgx.Conn) error {
+		_, err := c.Exec(ctx, fmt.Sprintf("set lock_timeout = %d", d.Milliseconds()))
+		return err
+	}
 }
 
 func isLockTimeout(err error) bool {
