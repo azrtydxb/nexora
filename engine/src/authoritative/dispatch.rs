@@ -5,9 +5,10 @@ use super::answer::{self, Limits, Served};
 use super::msg::{EdnsInfo, OPCODE_NOTIFY, OPCODE_UPDATE, Question};
 use super::name::lowercase_into;
 use super::notify_in::{self, NotifySink};
+use super::set::Family;
 use super::state::AuthState;
 use super::zone::Zone;
-use super::{T_AXFR, T_IXFR};
+use super::{T_AXFR, T_IXFR, T_SOA};
 use super::{update, xfr};
 use crate::clock;
 use crate::edns::{self, ReplyOpt, Transport};
@@ -297,10 +298,8 @@ pub fn unparsed(
             .map(|_| error_reply(packet, wire::RCODE_REFUSED, out));
     };
     if !transfer {
-        // Ordinary signed queries select by source like unsigned ones.
-        let zone = family.select(client.ip());
         return Some(signed_query(
-            ctx, rt, packet, &q, zone, client, transport, out, rec,
+            ctx, rt, packet, &q, family, client, transport, out, rec,
         ));
     }
     Some(match transport {
@@ -344,26 +343,77 @@ fn copy_out(reply: &[u8], out: &mut [u8]) -> AuthOutcome {
     }
 }
 
-/// A TSIG-signed query for a hosted name in `zone`: REFUSED outside its allow-query ACL, else
-/// verified, answered and signed (RFC 8945 §5.3), or a TSIG error response.
+/// A TSIG-signed query for a hosted name in `family`. It selects the view by source like an
+/// unsigned query and is REFUSED outside that view's allow-query ACL, with one exception (spec
+/// S-8): an SOA query at the apex of a split family signed with a key explicitly bound to a
+/// transfer view selects that view exactly like AXFR/IXFR does ([`xfr::select_transfer_view`])
+/// and is subject to its transfer ACL and transfer key instead of allow-query; any refusal is
+/// final and never retried on another view. The query is verified, answered and signed
+/// (RFC 8945 §5.3), or answered with a TSIG error.
 #[allow(clippy::too_many_arguments)]
 fn signed_query(
     ctx: &WorkerCtx,
     rt: &Runtime,
     packet: &[u8],
     q: &Question<'_>,
-    zone: &Zone,
+    family: &Family,
     client: SocketAddr,
     transport: Transport,
     out: &mut [u8],
     rec: &mut QueryRecord,
 ) -> AuthOutcome {
+    let now = unix_now();
+    let verify = || tsig::verify_request(packet, &ctx.shared.auth.keyring, now);
+    let mut zone: &Zone = family.select(client.ip());
+    let mut verified = None;
+    let mut transfer_view = false;
+    let mut lower = [0u8; 255];
+    if q.qtype == T_SOA
+        && family.is_split()
+        && lowercase_into(q.qname, &mut lower) == family.default.origin()
+    {
+        // The view depends on the verified key, so verification comes first here.
+        let v = verify();
+        if let Ok(Verified::Signed { key, .. }) = &v {
+            let kw = key.lower_wire_name();
+            let bound = family
+                .views()
+                .any(|z| z.transfer_bind_keys.iter().any(|k| **k == *kw));
+            if bound {
+                let ip = client.ip().to_canonical();
+                let bound_zone = match xfr::select_transfer_view(family, Some(&kw), ip) {
+                    Ok(z) => z,
+                    Err(rcode) => return error_reply(packet, rcode, out),
+                };
+                if bound_zone.must_servfail() {
+                    ctx.shared
+                        .metrics
+                        .auth
+                        .view_select_failures
+                        .fetch_add(1, Ordering::Relaxed);
+                    return error_reply(packet, wire::RCODE_SERVFAIL, out);
+                }
+                let acl_ok = bound_zone.transfer_allow.iter().any(|n| n.contains(&ip));
+                let key_ok = bound_zone
+                    .transfer_key
+                    .as_deref()
+                    .is_none_or(|want| *want == *kw);
+                if !acl_ok || !key_ok {
+                    rec.acl_refused = ACL_AUTHORITATIVE;
+                    rec.filter_source = FilterSource::Acl;
+                    return error_reply(packet, wire::RCODE_REFUSED, out);
+                }
+                zone = bound_zone;
+                transfer_view = true;
+            }
+        }
+        verified = Some(v);
+    }
     rec.auth_view = Some(Arc::clone(&zone.ident));
-    if !query_allowed(rt, zone, client, rec) {
+    if !transfer_view && !query_allowed(rt, zone, client, rec) {
         return error_reply(packet, wire::RCODE_REFUSED, out);
     }
-    let now = unix_now();
-    let (key, request_mac) = match tsig::verify_request(packet, &ctx.shared.auth.keyring, now) {
+    let (key, request_mac) = match verified.unwrap_or_else(verify) {
         Ok(Verified::Signed { key, request_mac }) => (key, request_mac),
         // Question::parse found a TSIG RR that find_tsig does not: malformed.
         Ok(Verified::Unsigned) => return error_reply(packet, wire::RCODE_FORMERR, out),
