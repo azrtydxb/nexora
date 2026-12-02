@@ -655,3 +655,16 @@ Status: decided 2026-12-02: deliberate, keep them disabled; the test reports an 
 
 - Re-enable the four sources on kw; the test then checks the category like the others. (recommended if not deliberate)
 - Keep them disabled; the test treats a category whose sources are all operator-disabled as intentional and reports it instead of failing.
+
+## kw upstream strategy: switch to parallel (#64)?
+
+Status: decided 2026-12-02: use `parallel`. Found already set (resolver settings revision 4), but kw resolves in `recursive` mode (resolution settings revision 54, changed 2026-12-02 11:03 UTC), so no query reaches the upstreams and the strategy never applies.
+
+## kw resolution mode: switch to forward so parallel upstreams apply?
+
+Status: decided 2026-12-02: switch kw to forward and keep it.
+Proving #64 on kw needs forwarding. Forward mode sends every uncached LAN lookup to 8.8.8.8, 1.1.1.1, 9.9.9.9, 1.0.0.1 and 8.8.4.4, racing them, instead of resolving from the root. Revertible with one settings change.
+
+- Switch to forward, verify races on the live fleet, and keep forward. (recommended if you are fine forwarding to public resolvers)
+- Switch to forward for a short proof, then back to recursive.
+- Stay recursive; #64 stays proven by CI only.
