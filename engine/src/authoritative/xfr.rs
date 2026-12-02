@@ -56,14 +56,35 @@ fn find_family<'a>(set: &'a AuthSet, q: &Question<'_>) -> Result<&'a Family, u8>
     }
 }
 
-/// The one view of `family` whose transfer bindings list `key` (a lowercase wire name). More than
-/// one (a configuration management rejects) selects nothing: no view is ever guessed.
-pub(super) fn bound_view<'a>(family: &'a Family, key: &[u8]) -> Option<&'a Arc<Zone>> {
-    let mut hits = family
+/// The view a transfer (or an authenticated SOA query at the apex) of `family` is served from
+/// (spec S-8). `key` is the verified TSIG key's lowercase wire name, `None` when unsigned.
+///
+/// - A key listed in exactly one view's `transfer_bind_keys` selects that view, whatever the source.
+/// - A key listed in several views is ambiguous: refused, no other view is tried.
+/// - Otherwise the view is selected by the client's address (IPv4-mapped IPv6 counts as IPv4).
+/// - A split family needs a verified key: unsigned is refused.
+///
+/// The caller still enforces the selected view's availability, transfer ACL and `transfer_key`;
+/// a failure there is final and never retried against another view or without TSIG.
+pub fn select_transfer_view<'a>(
+    family: &'a Family,
+    key: Option<&[u8]>,
+    client: IpAddr,
+) -> Result<&'a Arc<Zone>, u8> {
+    if !family.is_split() {
+        return Ok(&family.default);
+    }
+    let Some(key) = key else {
+        return Err(RCODE_REFUSED);
+    };
+    let mut bound = family
         .views()
         .filter(|z| z.transfer_bind_keys.iter().any(|k| **k == *key));
-    let first = hits.next()?;
-    hits.next().is_none().then_some(first)
+    match (bound.next(), bound.next()) {
+        (Some(z), None) => Ok(z),
+        (Some(_), Some(_)) => Err(RCODE_REFUSED),
+        (None, _) => Ok(family.select(client.to_canonical())),
+    }
 }
 
 fn has_soa(records: &[OwnedRecord]) -> bool {
@@ -109,11 +130,11 @@ fn plan_transfer(zone: Arc<Zone>, q: &Question<'_>, tcp: bool) -> Plan {
 }
 
 /// Authorises an AXFR/IXFR `q` (raw message `raw`) from `client` and plans the response. Order:
-/// zone hosted at the question name (NOTAUTH); for a split family the view the request's TSIG key
-/// is bound to (a TSIG failure answers with the TSIG error; unsigned or an unbound key: REFUSED;
-/// the source address never selects a view); view unavailable or expired (SERVFAIL); client
-/// inside the view's transfer ACL (REFUSED); TSIG (a failure answers with the TSIG error; the
-/// view's key required and missing or different: REFUSED); AXFR over UDP (FORMERR).
+/// zone hosted at the question name (NOTAUTH); for a split family a TSIG failure (the TSIG error)
+/// and the view ([`select_transfer_view`]: bound key, else source; unsigned or ambiguous:
+/// REFUSED); view unavailable or expired (SERVFAIL); client inside the view's transfer ACL
+/// (REFUSED); TSIG (a failure answers with the TSIG error; the view's key required and missing or
+/// different: REFUSED); AXFR over UDP (FORMERR). A refusal never tries another view.
 pub fn authorize_and_plan(
     rt: &Runtime,
     ring: &KeyRing,
@@ -136,18 +157,14 @@ pub fn authorize_and_plan(
         Err(failure) if family.is_split() => return (Plan::TsigError(failure), None),
         v => v,
     };
-    let zone = if family.is_split() {
-        // The key is the only selector: a source address is routing policy, not authentication.
-        match &verified {
-            Err(_) => return (Plan::Refused(RCODE_REFUSED), None),
-            Ok(Verified::Unsigned) => return (Plan::Refused(RCODE_REFUSED), None),
-            Ok(Verified::Signed { key, .. }) => match bound_view(family, &key.lower_wire_name()) {
-                Some(z) => z,
-                None => return (Plan::Refused(RCODE_REFUSED), signing),
-            },
-        }
-    } else {
-        &family.default
+    let client = client.to_canonical();
+    let key_wire = match &verified {
+        Ok(Verified::Signed { key, .. }) => Some(key.lower_wire_name()),
+        _ => None,
+    };
+    let zone = match select_transfer_view(family, key_wire.as_deref(), client) {
+        Ok(z) => z,
+        Err(rcode) => return (Plan::Refused(rcode), signing),
     };
     if zone.must_servfail() {
         return (Plan::Refused(RCODE_SERVFAIL), signing);
