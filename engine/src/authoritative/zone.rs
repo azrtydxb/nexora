@@ -219,6 +219,9 @@ pub struct Zone {
     pub placeholder: bool,
     /// Approximate heap bytes of the record tree, set by `finalize`.
     tree_bytes: usize,
+    /// Signed zone: the earliest RRSIG expiration (Unix seconds, 32-bit serial arithmetic) over
+    /// every servable RRset of the image, set by `finalize`. `None` for an unsigned zone.
+    sig_until: Option<u32>,
 }
 
 fn covered(r: &RecordRef<'_>) -> Result<(u16, bool), ZoneError> {
@@ -374,6 +377,7 @@ impl Zone {
             unavailable: false,
             placeholder: false,
             tree_bytes: 0,
+            sig_until: None,
         };
         let mut key = Vec::with_capacity(512);
         for r in &p.a {
@@ -431,6 +435,7 @@ impl Zone {
             unavailable: false,
             placeholder: false,
             tree_bytes: 0,
+            sig_until: None,
         };
         zone.finalize()?;
         Ok(zone)
@@ -511,6 +516,7 @@ impl Zone {
             }
         }
 
+        self.sig_until = self.earliest_sig_expiry();
         self.nsec = self
             .nodes
             .iter()
@@ -534,6 +540,31 @@ impl Zone {
             .map(|(k, n)| k.len() + NODE_OVERHEAD + n.heap_bytes())
             .sum();
         Ok(())
+    }
+
+    /// The earliest RRSIG expiration of a signed zone. Every RRSIG of a servable RRset counts
+    /// (occluded nodes below a cut and signature-only placeholders never reach an answer): a
+    /// zone whose signer stopped re-signing expires piecemeal, and any expired signature means
+    /// some answer or denial proof would no longer validate.
+    fn earliest_sig_expiry(&self) -> Option<u32> {
+        self.apex().get(T_DNSKEY)?;
+        let mut earliest: Option<u32> = None;
+        for n in self
+            .nodes
+            .values()
+            .filter(|n| n.flags & NODE_BELOW_CUT == 0)
+        {
+            for s in n.rrsets.iter().filter(|s| !s.rdata.is_empty()) {
+                for sig in &s.sigs {
+                    // type covered, algorithm, labels, original TTL, then the expiration.
+                    let exp = u32::from_be_bytes([sig[8], sig[9], sig[10], sig[11]]);
+                    if earliest.is_none_or(|e| (exp.wrapping_sub(e) as i32) < 0) {
+                        earliest = Some(exp);
+                    }
+                }
+            }
+        }
+        earliest
     }
 
     /// A stand-in for a view management marked UNAVAILABLE that has no image yet: an apex with a
@@ -566,6 +597,22 @@ impl Zone {
     #[inline]
     pub fn must_servfail(&self) -> bool {
         self.expired || self.unavailable
+    }
+
+    /// Some RRSIG of the signed zone has expired by the wall clock, so a DNSSEC answer from it
+    /// would not validate (spec S-4: SERVFAIL, never stripped signatures). One relaxed load of
+    /// the cached clock for a signed zone, nothing for an unsigned one.
+    #[inline]
+    pub fn sigs_expired(&self) -> bool {
+        self.sigs_expired_at(crate::clock::unix_secs())
+    }
+
+    /// [`Zone::sigs_expired`] at `now` (Unix seconds, truncated to 32 bits). A signature is
+    /// valid through its expiration second (RFC 4034 §3.1.5).
+    #[inline]
+    pub fn sigs_expired_at(&self, now: u32) -> bool {
+        self.sig_until
+            .is_some_and(|until| (now.wrapping_sub(until) as i32) > 0)
     }
 
     /// Management marked this view UNAVAILABLE.

@@ -39,7 +39,7 @@ mod view_tests;
 #[cfg(test)]
 mod xfr_tests;
 #[cfg(test)]
-mod zone_tests;
+pub(crate) mod zone_tests;
 
 pub const T_A: u16 = 1;
 pub const T_NS: u16 = 2;

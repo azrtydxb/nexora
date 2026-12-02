@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 static START: OnceLock<Instant> = OnceLock::new();
 static NOW: AtomicU32 = AtomicU32::new(0);
+static UNIX: AtomicU32 = AtomicU32::new(0);
 static TICKER: Once = Once::new();
 
 fn start() -> Instant {
@@ -36,10 +37,21 @@ pub fn unix_now() -> i64 {
         .map_or(0, |d| d.as_secs() as i64)
 }
 
+/// Wall-clock Unix seconds truncated to 32 bits (RFC 4034 §3.1.5 serial arithmetic), refreshed
+/// by the ticker every 100 ms; one relaxed load, so it is safe on the hot path. Falls back to
+/// reading the system clock when the ticker is not running (tests only).
+pub fn unix_secs() -> u32 {
+    match UNIX.load(Ordering::Relaxed) {
+        0 => unix_now() as u32,
+        now => now,
+    }
+}
+
 /// Starts the `nexora-clock` thread updating `now_secs` every 100 ms; later calls do nothing.
 pub fn start_ticker() {
     TICKER.call_once(|| {
         NOW.store(elapsed_secs(), Ordering::Relaxed);
+        UNIX.store(unix_now() as u32, Ordering::Relaxed);
         std::thread::Builder::new()
             .name("nexora-clock".into())
             .spawn(tick)
@@ -51,5 +63,6 @@ fn tick() {
     loop {
         std::thread::sleep(Duration::from_millis(100));
         NOW.store(elapsed_secs(), Ordering::Relaxed);
+        UNIX.store(unix_now() as u32, Ordering::Relaxed);
     }
 }
