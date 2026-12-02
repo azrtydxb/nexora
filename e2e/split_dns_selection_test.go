@@ -204,7 +204,6 @@ func TestSplitDNSViewLifecycle(t *testing.T) {
 // family is followed with the same client identity, so each client gets the target family's own
 // view for it.
 func TestSplitDNSCNAMEReselect(t *testing.T) {
-	t.Skip(splitBesidePlainBug)
 	e := startSplitEnv(t, "cname-1")
 	api, eng := e.api, e.engines[0]
 	const app, tgt = "app.cn.test.", "tgt.test."
@@ -299,20 +298,10 @@ func TestSplitDNSDefaultOnlyUnchanged(t *testing.T) {
 	}
 }
 
-// splitBesidePlainBug names a product bug found by this suite. The management snapshot builder
-// (mgmt/internal/snapshot/authzones.go, AddAuthZonesBudget, unit U7) sets zone_id only on the
-// zones of a family that has an active named view, but the engine loader (engine/src/authoritative/
-// loader.rs, unit U6) rejects the whole snapshot with "zone_id is required when the snapshot has a
-// split family" as soon as ANY zone of the snapshot is split and another, plain zone carries no
-// zone_id. Activating the first view in a group that also hosts one plain zone is therefore
-// rejected by every engine of the group.
-const splitBesidePlainBug = "product bug (U7 snapshot builder / U6 engine loader): a snapshot with a split family and a plain zone is rejected by the engine (zone_id is required when the snapshot has a split family)"
-
-// TestSplitDNSSplitBesidePlainZone is the minimal reproducer of splitBesidePlainBug: a family with
+// TestSplitDNSSplitBesidePlainZone is the regression test for a plain zone beside a split family: a family with
 // an active view hosted next to an unrelated plain zone must be applied by the engine and serve
 // both.
 func TestSplitDNSSplitBesidePlainZone(t *testing.T) {
-	t.Skip(splitBesidePlainBug)
 	e := startSplitEnv(t, "beside-1")
 	api, eng := e.api, e.engines[0]
 	const plain, split = "plain-neighbour.test.", "split-neighbour.test."
