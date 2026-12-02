@@ -725,7 +725,7 @@ func (g *trustGuard) finish(ctx context.Context, tx pgx.Tx) error {
 // (ErrMixedUnacknowledged). It may run before or after the view's state changed inside tx: the
 // view is evaluated as active either way. It takes the family lock.
 //
-// debt: zone.Service.ActivateView does not call it yet; wire it next to validateFamilyTx.
+// zone.Service.ActivateView calls it through the ActivationTrust hook wired in main.go.
 func CheckActivationTrust(ctx context.Context, tx pgx.Tx, viewID uuid.UUID) error {
 	root, err := zone.LockFamilyTx(ctx, tx, viewID)
 	if err != nil {
