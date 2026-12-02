@@ -76,3 +76,30 @@ Primary zones can generate an RFC 8976 SHA-384 SIMPLE digest on every rebuild, i
 Under Zones, open **Catalog zones** to create a producer or consumer. Producers require transfer CIDRs and can use an existing TSIG key. Assign member zones from their detail pages. Consumers require a primary address and optionally a TSIG key. Use the catalog's Zone transfer settings link for additional primaries, NOTIFY destinations and transfer configuration.
 
 The members table shows configured members and clashes; a clash does not replace an unrelated existing zone. Broken catalogs retain their last good reconciliation. An empty catalog deletes every member zone this catalog created. Deleting a consumer catalog itself instead preserves its member zones as ordinary secondaries. Consumer-managed zones reject manual edits.
+
+## Split DNS (views)
+
+A zone can give different answers to different clients. Each answer set is a **view**.
+
+- The **default** view serves every client that no other view claims. It is not public by itself. Who can reach it still depends on listening addresses, firewalls, delegation and query access rules.
+- A **named view** (for example `internal`) lists the client networks it serves, as CIDRs such as `192.168.10.0/24` or `fd20::/48`. A client gets the named view whose network matches it most specifically. Otherwise the client gets the default.
+- Each view has its own records, SOA, serial and DNSSEC keys. A view never inherits a record from another view. To start from the default's records, choose **Clone default records** when you create the view. After that the two views are independent.
+
+Steps:
+
+1. Open the zone and choose the **Views** tab.
+2. Choose **New view**, enter a label (lowercase letters, digits and hyphens, up to 63 characters, not `default`) and its client networks. Up to 128 networks per view and 32 views per zone, including the default.
+3. Use **Preview source** to enter a client address. It shows which view serves that address and whether the view's query access rule admits it. It does not simulate the full resolution.
+4. Edit the view's records in the Records tab. The selected view is shown there.
+5. **Activate** the view when it is ready. Until then its clients keep getting the default.
+
+Before you enable a split zone:
+
+- A client behind a shared recursive resolver, NAT or proxy appears with the resolver's address. Its view is chosen by that address. Clients are not identified by EDNS Client Subnet or by HTTP headers.
+- The default view is served to every unmatched client. Do not put private answers in the default.
+- A view that is expired or unavailable answers SERVFAIL for its clients. It does not fall back to the default.
+- Activation is refused while an engine or management instance has not been upgraded to split DNS. The message lists the blockers.
+
+Deleting a view moves its clients to the next matching view or to the default. Deleting a zone that has views needs an explicit cascade.
+
+Secondary views are copied from their own upstream. Each one needs its own upstream and transfer key. Signed views each have their own keys. The DS records to publish at the parent are listed in the zone's DNSSEC tab, and the list warns when it is long.
