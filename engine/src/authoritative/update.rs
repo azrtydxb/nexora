@@ -6,8 +6,7 @@ use super::T_SOA;
 use super::msg::{OPCODE_UPDATE, Question};
 use super::name::{lowercase_into, to_ascii};
 use super::notify_in::reply;
-use super::set::{AuthSet, Family};
-use super::zone::Zone;
+use super::set::AuthSet;
 use crate::proto;
 use crate::runtime::Runtime;
 use crate::tsig::{self, KeyRing, Verified};
@@ -63,25 +62,6 @@ pub async fn handle_update_with_set(
     respond(raw, client, &set, &ring, &*fwd, now).await.0
 }
 
-/// The view of a split `family` an UPDATE signed with `key` (lowercase wire name) is pinned to:
-/// the only view listing it as an UPDATE key, or, when several do, the only one of those it is
-/// also bound to for transfers. Anything else selects nothing.
-fn pinned_view<'a>(family: &'a Family, key: &[u8]) -> Option<&'a Arc<Zone>> {
-    let listed = |z: &&Arc<Zone>| z.update_keys.iter().any(|k| **k == *key);
-    let mut hits = family.views().filter(listed);
-    let first = hits.next()?;
-    let Some(second) = hits.next() else {
-        return Some(first);
-    };
-    let both = [first, second]
-        .into_iter()
-        .chain(hits)
-        .filter(|z| z.transfer_bind_keys.iter().any(|k| **k == *key));
-    let mut both = both;
-    let one = both.next()?;
-    both.next().is_none().then_some(one)
-}
-
 async fn respond(
     raw: Vec<u8>,
     client: SocketAddr,
@@ -111,19 +91,10 @@ async fn respond(
     let Some(family) = set.family(zname) else {
         return (answer(wire::RCODE_NOTAUTH), UPDATE_REFUSED);
     };
-    let zone = if family.is_split() {
-        // Pinned by the verified key alone, never by source address: the view whose UPDATE keys
-        // list it (bindings break a tie). Unsigned, unbound or ambiguous: refused.
-        let Some(key) = key.as_deref() else {
-            return (answer(wire::RCODE_REFUSED), UPDATE_REFUSED);
-        };
-        match pinned_view(family, &key.lower_wire_name()) {
-            Some(z) => z,
-            None => return (answer(wire::RCODE_REFUSED), UPDATE_REFUSED),
-        }
-    } else {
-        &family.default
-    };
+    // S-9: the target view comes from the UPDATE's source, never from the key or a transfer
+    // binding; that view's own source policy and UPDATE keys then authorise it (a valid key of a
+    // sibling view is refused).
+    let zone = family.select(client.ip().to_canonical());
     if zone
         .update_allow
         .as_ref()
