@@ -45,9 +45,17 @@ func invalid(code, message string) error { return &ValidationError{Code: code, M
 
 // ConflictError is a request that conflicts with the current state (API 409). It matches
 // store.ErrConflict and any sentinel of the same Code with errors.Is.
-type ConflictError struct{ Code, Message string }
+type ConflictError struct {
+	Code, Message string
+	// Cause is the structured error behind the refusal (a *dnssec.TrustError for dnssec_trust);
+	// errors.As reaches it so the API can answer with its detail.
+	Cause error
+}
 
 func (e *ConflictError) Error() string { return e.Code + ": " + e.Message }
+
+// Unwrap returns the structured cause, if any.
+func (e *ConflictError) Unwrap() error { return e.Cause }
 
 // Is matches ErrConflict and sentinels with the same Code.
 func (e *ConflictError) Is(target error) bool {

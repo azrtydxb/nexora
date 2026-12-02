@@ -300,6 +300,9 @@ func (h *handlers) SearchQueryLog(ctx context.Context, req SearchQueryLogRequest
 		{"list_id", &q.ListIDs, strs(p.ListId), nil},
 		{"policy_group", &q.PolicyGroups, strs(p.PolicyGroup), nil},
 		{"engine_id", &q.EngineIDs, strs(p.EngineId), nil},
+		{"zone_id", &q.ZoneIDs, strs(p.ZoneId), nil},
+		{"family_id", &q.FamilyIDs, strs(p.FamilyId), nil},
+		{"view", &q.ViewNames, strs(p.View), nil},
 	} {
 		// The cap applies to the values as sent, before duplicates are dropped.
 		if len(f.src) > maxQueryLogValues {
