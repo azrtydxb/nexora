@@ -32,6 +32,14 @@ type Service struct {
 	// CatalogChanged regenerates the producer catalogs catalogZoneIDs inside the transaction of a
 	// zone create, membership change or delete (M8, catzone.Service.Regenerate); nil skips it.
 	CatalogChanged func(ctx context.Context, tx pgx.Tx, catalogZoneIDs []uuid.UUID) error
+	// SplitDNSGate is the split-horizon capability gate (control.SplitDNSCompatible, wired in
+	// main): activating a view and moving a split family to another engine group call it. Nil
+	// refuses, because an unknown fleet is not compatible.
+	SplitDNSGate CapabilityGate
+	// ActivationTrust is the DNSSEC trust check for activating a view (dnssec.CheckActivationTrust,
+	// wired in main): it refuses bogus or missing-DS cells and unacknowledged signed/unsigned mixes
+	// with ErrDNSSECTrust. Nil refuses, like SplitDNSGate: an unchecked family is not safe.
+	ActivationTrust func(ctx context.Context, tx pgx.Tx, viewID uuid.UUID) error
 }
 
 // ErrCatalogManaged refuses changes the catalog service owns: updating or deleting a zone a consumer
@@ -55,7 +63,10 @@ const zoneColumns = `z.id, z.name, z.kind, z.revision, z.serial, z.default_ttl, 
 	z.soa_retry, z.soa_expire, z.soa_minimum, z.soa_ttl, z.transfer_allow_cidrs, z.transfer_tsig_key_id, z.notify_targets,
 	z.update_tsig_key_ids, z.update_allow_cidrs, z.allow_query_cidrs, z.primaries, z.current_seq, z.image_seq, z.loaded, z.expired, z.last_refresh_at, z.last_success_at,
 	z.next_refresh_at, z.expires_at, z.last_error, z.last_trigger, COALESCE(d.enabled, false), z.created_at, z.updated_at, z.engine_group_id,
-	z.zonemd_generate, z.zonemd_verify, z.zonemd_status, z.zonemd_error, z.catalog_zone_id, z.catalog_member_label`
+	z.zonemd_generate, z.zonemd_verify, z.zonemd_status, z.zonemd_error, z.catalog_zone_id, z.catalog_member_label,
+	z.view_of, COALESCE(z.view_name, ''), z.state, z.config_revision, z.binding_revision,
+	COALESCE((SELECT array_agg(c.cidr ORDER BY c.cidr) FROM zone_view_cidrs c WHERE c.view_id = z.id), '{}'::cidr[]),
+	(SELECT count(*) FROM zones v WHERE v.view_of = z.id)`
 
 const zoneFrom = " FROM zones z LEFT JOIN zone_dnssec d ON d.zone_id = z.id"
 
@@ -63,14 +74,17 @@ func scanZone(row pgx.Row) (*Zone, error) {
 	var z Zone
 	var serial int64
 	var ttl, refresh, retry, expire, minimum, soaTTL int32
+	var viewCount int64
 	err := row.Scan(&z.ID, &z.Name, &z.Kind, &z.Revision, &serial, &ttl, &z.SOA.MName, &z.SOA.RName, &refresh, &retry,
 		&expire, &minimum, &soaTTL, &z.TransferAllowCIDRs, &z.TransferTSIGKeyID, &z.Notify, &z.UpdateTSIGKeyIDs,
 		&z.UpdateAllowCIDRs, &z.AllowQueryCIDRs, &z.Primaries, &z.CurrentSeq, &z.ImageSeq, &z.Loaded, &z.Expired, &z.LastRefreshAt, &z.LastSuccessAt, &z.NextRefreshAt,
 		&z.ExpiresAt, &z.LastError, &z.LastTrigger, &z.DNSSECEnabled, &z.CreatedAt, &z.UpdatedAt, &z.EngineGroupID,
-		&z.ZonemdGenerate, &z.ZonemdVerify, &z.ZonemdStatus, &z.ZonemdError, &z.CatalogZoneID, &z.CatalogMemberLabel)
+		&z.ZonemdGenerate, &z.ZonemdVerify, &z.ZonemdStatus, &z.ZonemdError, &z.CatalogZoneID, &z.CatalogMemberLabel,
+		&z.ViewOf, &z.ViewName, &z.State, &z.ConfigRevision, &z.BindingRevision, &z.MatchCIDRs, &viewCount)
 	if err != nil {
 		return nil, store.MapError(err)
 	}
+	z.ViewCount = int(viewCount)
 	z.Serial, z.DefaultTTL = uint32(serial), uint32(ttl)
 	z.SOA.Refresh, z.SOA.Retry, z.SOA.Expire, z.SOA.Minimum, z.SOA.TTL = uint32(refresh), uint32(retry), uint32(expire), uint32(minimum), uint32(soaTTL)
 	return &z, nil
@@ -94,17 +108,28 @@ func (s *Service) GetZone(ctx context.Context, id uuid.UUID) (*Zone, error) {
 }
 
 // GetZoneByName returns the zone named name (absolute, any case).
+//
+// Deprecated: a name no longer identifies one zone once a family has named views. It remains for
+// callers not yet moved to concrete zone IDs and returns ErrSplitFamily for a family with views;
+// use GetFamilyByName and select a concrete view instead.
 func (s *Service) GetZoneByName(ctx context.Context, name string) (*Zone, error) {
-	z, err := scanZone(s.Store.Pool.QueryRow(ctx, "SELECT "+zoneColumns+zoneFrom+" WHERE z.name = $1", dns.CanonicalName(name)))
+	z, err := scanZone(s.Store.Pool.QueryRow(ctx, "SELECT "+zoneColumns+zoneFrom+" WHERE z.name = $1 AND z.view_of IS NULL", dns.CanonicalName(name)))
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, fmt.Errorf("zone %s: %w", name, store.ErrNotFound)
 	}
-	return z, err
+	if err != nil {
+		return nil, err
+	}
+	if z.ViewCount > 0 {
+		return nil, fmt.Errorf("zone %s has %d named views: %w", z.Name, z.ViewCount, ErrSplitFamily)
+	}
+	return z, nil
 }
 
-// ListZones returns every zone ordered by name.
+// ListZones returns the logical zones ordered by name: default zones only, each with its number
+// of named views in ViewCount. Use GetFamily or ListViews for the views.
 func (s *Service) ListZones(ctx context.Context) ([]Zone, error) {
-	rows, err := s.Store.Pool.Query(ctx, "SELECT "+zoneColumns+zoneFrom+" ORDER BY z.name")
+	rows, err := s.Store.Pool.Query(ctx, "SELECT "+zoneColumns+zoneFrom+" WHERE z.view_of IS NULL ORDER BY z.name")
 	if err != nil {
 		return nil, store.MapError(err)
 	}
@@ -131,13 +156,36 @@ func validName(field, name string) (string, error) {
 	return n, nil
 }
 
-func validEndpoints(field string, eps []Endpoint) error {
+// normEndpoints validates eps and returns them in canonical form: addresses as netip prints them,
+// so that equal endpoints compare equal in the per-family binding tables. A source address
+// (LocalAddress) must be a plain IP and needs the NAT acknowledgement.
+func normEndpoints(field string, eps []Endpoint) ([]Endpoint, error) {
+	if eps == nil {
+		return nil, nil
+	}
+	out := make([]Endpoint, len(eps))
 	for i, ep := range eps {
 		if !dnssecconf.IsIPPort(ep.Address) {
-			return invalid("invalid_endpoint", fmt.Sprintf("%s[%d]: %q is not ip:port", field, i, ep.Address))
+			return nil, invalid("invalid_endpoint", fmt.Sprintf("%s[%d]: %q is not ip:port", field, i, ep.Address))
 		}
+		if ap, err := netip.ParseAddrPort(ep.Address); err == nil {
+			ep.Address = ap.String()
+		}
+		if ep.LocalAddress != "" {
+			a, err := netip.ParseAddr(ep.LocalAddress)
+			if err != nil || a.IsUnspecified() || a.Zone() != "" {
+				return nil, invalid("invalid_endpoint", fmt.Sprintf("%s[%d]: local_address %q is not an IP address", field, i, ep.LocalAddress))
+			}
+			ep.LocalAddress = a.Unmap().String()
+			if !ep.LocalAddressNATAck {
+				return nil, withMessage(ErrNATAckRequired, fmt.Sprintf("%s[%d]: a source address %s needs local_address_nat_ack: transfers leave from management pods that are usually NATed", field, i, ep.LocalAddress))
+			}
+		} else {
+			ep.LocalAddressNATAck = false
+		}
+		out[i] = ep
 	}
-	return nil
+	return out, nil
 }
 
 func validSOA(soa SOA) error {
@@ -374,10 +422,10 @@ func (s *Service) CreateZoneInTx(ctx context.Context, tx pgx.Tx, _ auth.Actor, i
 	if !zonemdVerifyModes[in.ZonemdVerify] {
 		return nil, invalid("invalid_zonemd", fmt.Sprintf("zonemd_verify %q must be off, if_present or required", in.ZonemdVerify))
 	}
-	if err := validEndpoints("primaries", in.Primaries); err != nil {
+	if in.Primaries, err = normEndpoints("primaries", in.Primaries); err != nil {
 		return nil, err
 	}
-	if err := validEndpoints("notify", in.Notify); err != nil {
+	if in.Notify, err = normEndpoints("notify", in.Notify); err != nil {
 		return nil, err
 	}
 	cidrs, err := parseCIDRs("transfer allow_cidrs", in.Transfer.AllowCIDRs)
@@ -453,15 +501,19 @@ func (s *Service) UpdateZone(ctx context.Context, actor auth.Actor, id uuid.UUID
 	var keys []uuid.UUID
 	var cidrs, updateCIDRs, queryCIDRs []netip.Prefix
 	if in.Primaries != nil {
-		if err := validEndpoints("primaries", *in.Primaries); err != nil {
+		n, err := normEndpoints("primaries", *in.Primaries)
+		if err != nil {
 			return nil, err
 		}
+		in.Primaries = &n
 		keys = append(keys, endpointKeys(*in.Primaries)...)
 	}
 	if in.Notify != nil {
-		if err := validEndpoints("notify", *in.Notify); err != nil {
+		n, err := normEndpoints("notify", *in.Notify)
+		if err != nil {
 			return nil, err
 		}
+		in.Notify = &n
 		keys = append(keys, endpointKeys(*in.Notify)...)
 	}
 	if in.UpdateTSIGKeyIDs != nil {
@@ -488,7 +540,10 @@ func (s *Service) UpdateZone(ctx context.Context, actor auth.Actor, id uuid.UUID
 			return nil, err
 		}
 	}
-	return s.Mutate(ctx, id, func(tx pgx.Tx, z *Zone) (string, any, any, RebuildOptions, error) {
+	out, err := s.MutateFenced(ctx, id, func(tx pgx.Tx) error {
+		_, err := lockFamilyRoot(ctx, tx, id)
+		return err
+	}, func(tx pgx.Tx, z *Zone) (string, any, any, RebuildOptions, error) {
 		if err := checkCatalogManaged(ctx, tx, z); err != nil {
 			return "", nil, nil, RebuildOptions{}, err
 		}
@@ -516,6 +571,9 @@ func (s *Service) UpdateZone(ctx context.Context, actor auth.Actor, id uuid.UUID
 		joined := z.CatalogZoneID
 		if in.CatalogZoneID != nil {
 			if joined = *in.CatalogZoneID; joined != nil {
+				if z.ViewOf != nil || z.ViewCount > 0 {
+					return "", nil, nil, RebuildOptions{}, withMessage(ErrViewCatalog, "a zone with named views, and a named view, cannot belong to a catalog")
+				}
 				var isCatalog bool
 				if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM catalog_zones WHERE zone_id = $1)", z.ID).Scan(&isCatalog); err != nil {
 					return "", nil, nil, RebuildOptions{}, err
@@ -575,9 +633,14 @@ func (s *Service) UpdateZone(ctx context.Context, actor auth.Actor, id uuid.UUID
 			set("catalog_zone_id", *in.CatalogZoneID)
 		}
 		if len(sets) > 0 {
+			sets = append(sets, "config_revision = config_revision + 1")
 			if _, err := tx.Exec(ctx, "UPDATE zones SET "+strings.Join(sets, ", ")+" WHERE id = $1", args...); err != nil {
-				return "", nil, nil, RebuildOptions{}, err
+				return "", nil, nil, RebuildOptions{}, mapViewError(err)
 			}
+		}
+		// The family rules (transfer settings, bindings, endpoints) hold after every change.
+		if err := validateFamilyTx(ctx, tx, familyRoot(z)); err != nil {
+			return "", nil, nil, RebuildOptions{}, err
 		}
 		// The catalogs list their members from the zones rows, so the hook runs after the update.
 		if err := s.catalogChanged(ctx, tx, z.CatalogZoneID, joined); err != nil {
@@ -587,6 +650,7 @@ func (s *Service) UpdateZone(ctx context.Context, actor auth.Actor, id uuid.UUID
 		opts := RebuildOptions{Force: in.ZonemdGenerate != nil && *in.ZonemdGenerate != z.ZonemdGenerate}
 		return "updateZone", z, nil, opts, nil
 	}, actor)
+	return out, mapViewError(err)
 }
 
 // RefreshChannel is the pg_notify channel that wakes the secondary-zone refresh scheduler; the
@@ -625,9 +689,21 @@ func (s *Service) RefreshNow(ctx context.Context, id uuid.UUID) error {
 	return RequestRefresh(ctx, s.Store.Pool, id, "manual")
 }
 
-// DeleteZone removes the zone at revision.
+// DeleteZone removes the zone at revision. A default zone with named views is refused with
+// ErrFamilyHasViews; use DeleteZoneCascade with cascade set to remove the whole family. Deleting
+// a named view this way behaves like DeleteView.
 func (s *Service) DeleteZone(ctx context.Context, actor auth.Actor, id uuid.UUID, revision int64) error {
+	return s.DeleteZoneCascade(ctx, actor, id, revision, false)
+}
+
+// DeleteZoneCascade is DeleteZone; with cascade a default zone is deleted together with all its
+// named views in one transaction and one audit row.
+func (s *Service) DeleteZoneCascade(ctx context.Context, actor auth.Actor, id uuid.UUID, revision int64, cascade bool) error {
 	_, err := snapshot.Mutate(ctx, s.Store, s.Build, actor, func(tx pgx.Tx) (auth.Change, error) {
+		root, err := lockFamilyRoot(ctx, tx, id)
+		if err != nil {
+			return auth.Change{}, err
+		}
 		z, err := loadZone(ctx, tx, id, true)
 		if err != nil {
 			return auth.Change{}, err
@@ -638,21 +714,50 @@ func (s *Service) DeleteZone(ctx context.Context, actor auth.Actor, id uuid.UUID
 		if z.Revision != revision {
 			return auth.Change{}, fmt.Errorf("zone revision %d is stale (current %d): %w", revision, z.Revision, store.ErrConflict)
 		}
+		action := "deleteZone"
+		before := any(z)
+		switch {
+		case z.ViewOf != nil:
+			action = "deleteZoneView"
+			if err := bumpConfigRevision(ctx, tx, root); err != nil {
+				return auth.Change{}, err
+			}
+		case z.ViewCount > 0:
+			if !cascade {
+				return auth.Change{}, withMessage(ErrFamilyHasViews, fmt.Sprintf("zone %s has %d named views; delete them first or request a cascade", z.Name, z.ViewCount))
+			}
+			fam, err := loadFamilyTx(ctx, tx, root, true)
+			if err != nil {
+				return auth.Change{}, err
+			}
+			action, before = "deleteZoneFamily", fam
+			if _, err := tx.Exec(ctx, "DELETE FROM zones WHERE view_of = $1", root); err != nil {
+				return auth.Change{}, mapViewError(err)
+			}
+		}
 		if err := s.DeleteZoneInTx(ctx, tx, actor, id); err != nil {
-			return auth.Change{}, err
+			return auth.Change{}, mapViewError(err)
 		}
 		// After the delete, so the regenerated catalog no longer lists the zone.
 		if err := s.catalogChanged(ctx, tx, z.CatalogZoneID, nil); err != nil {
 			return auth.Change{}, err
 		}
-		return auth.Change{Action: "deleteZone", TargetType: "zone", TargetID: id.String(), Before: z}, nil
+		return auth.Change{Action: action, TargetType: "zone", TargetID: id.String(), Before: before}, nil
 	})
-	return err
+	return mapViewError(err)
 }
 
 // DeleteZoneInTx deletes zone id inside the caller's transaction (store.ErrNotFound when it does
-// not exist). It writes no audit row and publishes no config version; the caller does both.
+// not exist, ErrFamilyHasViews when it still has named views). It writes no audit row and
+// publishes no config version; the caller does both.
 func (s *Service) DeleteZoneInTx(ctx context.Context, tx pgx.Tx, _ auth.Actor, id uuid.UUID) error {
+	var views int
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM zones WHERE view_of = $1", id).Scan(&views); err != nil {
+		return err
+	}
+	if views > 0 {
+		return withMessage(ErrFamilyHasViews, fmt.Sprintf("zone %s has %d named views", id, views))
+	}
 	tag, err := tx.Exec(ctx, "DELETE FROM zones WHERE id = $1", id)
 	if err != nil {
 		return err

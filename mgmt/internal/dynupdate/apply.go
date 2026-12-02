@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"slices"
 	"strings"
 	"time"
@@ -96,10 +97,7 @@ func (a *Applier) apply(ctx context.Context, engineID string, req *controlv1.Upd
 	if q.Qtype != dns.TypeSOA || q.Qclass != dns.ClassINET || dns.CanonicalName(q.Name) != dns.CanonicalName(req.Zone) {
 		return fail(dns.RcodeFormatError, "zone section must be %s SOA IN", req.Zone)
 	}
-	z, err := a.Zones.GetZoneByName(ctx, q.Name)
-	if errors.Is(err, store.ErrNotFound) {
-		return fail(dns.RcodeNotAuth, "zone %s is not hosted", q.Name)
-	}
+	z, byID, err := a.target(ctx, req, q.Name)
 	if err != nil {
 		return err
 	}
@@ -113,10 +111,14 @@ func (a *Applier) apply(ctx context.Context, engineID string, req *controlv1.Upd
 		}
 	}
 	actor := auth.Actor{Type: "system", ID: "tsig:" + keyName + "@" + engineID, Name: "tsig:" + keyName}
-	_, err = a.Zones.MutateFenced(ctx, z.ID, fence, func(tx pgx.Tx, locked *zone.Zone) (string, any, any, zone.RebuildOptions, error) {
+	client, haveClient := clientAddr(req.Client)
+	_, err = a.Zones.MutateFenced(ctx, z.ID, a.guard(ctx, req, z, byID, client, haveClient, fence), func(tx pgx.Tx, locked *zone.Zone) (string, any, any, zone.RebuildOptions, error) {
 		opts := zone.RebuildOptions{}
 		if locked.Kind != "primary" {
 			return "", nil, nil, opts, fail(dns.RcodeRefused, "zone %s is a secondary zone", locked.Name)
+		}
+		if !updateSourceAllowed(locked, client, haveClient) {
+			return "", nil, nil, opts, fail(dns.RcodeRefused, "client %s may not update %s", req.Client, locked.Name)
 		}
 		if a.TSIGCheck && !a.allowed(ctx, tx, locked, keyName) {
 			return "", nil, nil, opts, fail(dns.RcodeRefused, "key %s may not update %s", keyName, locked.Name)
@@ -163,6 +165,110 @@ func (a *Applier) apply(ctx context.Context, engineID string, req *controlv1.Upd
 		return "dynamicUpdate", map[string]any{"serial": locked.Serial}, after, opts, nil
 	}, actor)
 	return err
+}
+
+// target resolves the zone row an UPDATE addresses. A request carrying a zone ID names one concrete
+// view and nothing else; a request without one (an engine that predates split DNS) addresses the
+// zone by name, which identifies a row only while the family has no named views. byID reports
+// which of the two applied.
+func (a *Applier) target(ctx context.Context, req *controlv1.UpdateRequest, name string) (z *zone.Zone, byID bool, err error) {
+	if req.ZoneId == "" {
+		f, err := a.Zones.GetFamilyByName(ctx, name)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, false, fail(dns.RcodeNotAuth, "zone %s is not hosted", name)
+		}
+		if err != nil {
+			return nil, false, err
+		}
+		if len(f.Views) > 0 {
+			return nil, false, fail(dns.RcodeRefused, "zone %s has named views; the update must name a view", f.Default.Name)
+		}
+		return f.Default, false, nil
+	}
+	id, err := uuid.Parse(req.ZoneId)
+	if err != nil {
+		return nil, true, fail(dns.RcodeRefused, "invalid zone id %q", req.ZoneId)
+	}
+	z, err = a.Zones.GetZone(ctx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, true, fail(dns.RcodeRefused, "zone %s no longer exists", req.ZoneId)
+	}
+	if err != nil {
+		return nil, true, err
+	}
+	if dns.CanonicalName(z.Name) != dns.CanonicalName(name) {
+		return nil, true, fail(dns.RcodeRefused, "zone id %s is not zone %s", req.ZoneId, name)
+	}
+	return z, true, nil
+}
+
+// clientAddr parses the engine-observed source "ip:port" (or a bare IP); IPv4-mapped addresses are
+// unmapped so they match IPv4 prefixes.
+func clientAddr(s string) (netip.Addr, bool) {
+	if ap, err := netip.ParseAddrPort(s); err == nil {
+		return ap.Addr().Unmap(), true
+	}
+	if ad, err := netip.ParseAddr(s); err == nil {
+		return ad.Unmap(), true
+	}
+	return netip.Addr{}, false
+}
+
+// updateSourceAllowed applies the zone's update source policy (empty allows any client).
+func updateSourceAllowed(z *zone.Zone, client netip.Addr, ok bool) bool {
+	if len(z.UpdateAllowCIDRs) == 0 {
+		return true
+	}
+	return ok && slices.ContainsFunc(z.UpdateAllowCIDRs, func(p netip.Prefix) bool { return p.Contains(client) })
+}
+
+// guard returns the mutation fence: the caller's fence (stream ownership), then, under the
+// family lock and in the transaction that applies the update, the checks that keep an UPDATE
+// forwarded under an older configuration from reaching any view but the one the engine chose.
+func (a *Applier) guard(ctx context.Context, req *controlv1.UpdateRequest, target *zone.Zone, byID bool, client netip.Addr, haveClient bool, next func(pgx.Tx) error) func(pgx.Tx) error {
+	return func(tx pgx.Tx) error {
+		if next != nil {
+			if err := next(tx); err != nil {
+				return err
+			}
+		}
+		if _, err := zone.LockFamilyTx(ctx, tx, target.ID); err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return fail(dns.RcodeRefused, "zone %s no longer exists", target.Name)
+			}
+			return err
+		}
+		if !byID {
+			f, err := zone.LoadFamilyTx(ctx, tx, target.ID, false)
+			if err != nil {
+				return err
+			}
+			if len(f.Views) > 0 {
+				return fail(dns.RcodeRefused, "zone %s has named views; the update must name a view", target.Name)
+			}
+			return nil
+		}
+		if !haveClient {
+			return fail(dns.RcodeRefused, "client address %q is not an IP address", req.Client)
+		}
+		// SelectViewTx yields only the default or an active view, so a staged or deactivated view
+		// can never match, and a matcher edited since the engine chose selects another row.
+		sel, _, err := zone.SelectViewTx(ctx, tx, target.ID, client)
+		if err != nil {
+			return err
+		}
+		if sel.ID != target.ID {
+			return fail(dns.RcodeRefused, "client %s no longer selects the view the update was routed to", client)
+		}
+		cur, err := zone.LoadZoneTx(ctx, tx, target.ID, false)
+		if err != nil {
+			return err
+		}
+		if cur.ConfigRevision != int64(req.ConfigRevision) { //nolint:gosec // revisions are small positive counters
+			return fail(dns.RcodeRefused, "zone %s changed since the engine routed the update (revision %d, now %d)", cur.Name, req.ConfigRevision, cur.ConfigRevision)
+		}
+		return nil
+	}
 }
 
 // verify checks that raw carries a valid TSIG of keyName (the key the engine verified) and that

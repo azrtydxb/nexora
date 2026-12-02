@@ -44,8 +44,27 @@ type Config struct {
 	// TrustedProxies are the reverse proxy networks whose X-Forwarded-For names the client
 	// (NEXORA_TRUSTED_PROXY_CIDRS, comma separated).
 	TrustedProxies []netip.Prefix
+	// AuthMemoryBudget is the most bytes of authoritative data (zone images, journals and split-DNS
+	// view matchers, raw sizes) one engine group may serve once it has a split zone family
+	// (NEXORA_AUTH_MEMORY_BUDGET_BYTES, default DefaultAuthMemoryBudget, 0 = unlimited).
+	AuthMemoryBudget int64
 	// AI is the optional AI layer (M11); off unless base URL and model are set.
 	AI AIConfig
+}
+
+// DefaultAuthMemoryBudget is the default per-engine-group authoritative memory budget (2 GiB).
+const DefaultAuthMemoryBudget int64 = 2 << 30
+
+// ParseAuthMemoryBudget parses NEXORA_AUTH_MEMORY_BUDGET_BYTES: empty is the default, 0 means unlimited.
+func ParseAuthMemoryBudget(v string) (int64, error) {
+	if strings.TrimSpace(v) == "" {
+		return DefaultAuthMemoryBudget, nil
+	}
+	n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+	if err != nil || n < 0 {
+		return 0, fmt.Errorf("NEXORA_AUTH_MEMORY_BUDGET_BYTES must be a non-negative integer, got %q", v)
+	}
+	return n, nil
 }
 
 // OIDCConfig configures the optional OIDC login.
@@ -215,6 +234,9 @@ func Load(getenv func(string) string) (Config, error) {
 			return Config{}, fmt.Errorf("NEXORA_TRUSTED_PROXY_CIDRS: %w", err)
 		}
 		c.TrustedProxies = append(c.TrustedProxies, p.Masked())
+	}
+	if c.AuthMemoryBudget, err = ParseAuthMemoryBudget(getenv("NEXORA_AUTH_MEMORY_BUDGET_BYTES")); err != nil {
+		return Config{}, err
 	}
 	if c.AI, err = loadAI(getenv); err != nil {
 		return Config{}, err

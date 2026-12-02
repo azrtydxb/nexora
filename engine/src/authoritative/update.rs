@@ -88,9 +88,13 @@ async fn respond(
     let answer = |rcode: u8| reply(&raw, &q, FLAG_QR, rcode, signing, now);
     let mut buf = [0u8; 255];
     let zname = lowercase_into(q.qname, &mut buf);
-    let Some(zone) = set.get(zname) else {
+    let Some(family) = set.family(zname) else {
         return (answer(wire::RCODE_NOTAUTH), UPDATE_REFUSED);
     };
+    // S-9: the target view comes from the UPDATE's source, never from the key or a transfer
+    // binding; that view's own source policy and UPDATE keys then authorise it (a valid key of a
+    // sibling view is refused).
+    let zone = family.select(client.ip().to_canonical());
     if zone
         .update_allow
         .as_ref()
@@ -105,12 +109,24 @@ async fn respond(
     if zone.secondary || !zone.update_keys.iter().any(|k| **k == key_wire[..]) {
         return (answer(wire::RCODE_REFUSED), UPDATE_REFUSED);
     }
+    if zone.must_servfail() {
+        return (answer(wire::RCODE_SERVFAIL), UPDATE_REFUSED);
+    }
+    let legacy = zone.ident.is_legacy();
     let req = proto::UpdateRequest {
         request_id: hex::encode(rand::random::<[u8; 16]>()),
         zone: to_ascii(zname),
         client: client.to_string(),
         message: raw.clone(),
         tsig_key: to_ascii(&key_wire),
+        // Management applies the UPDATE to exactly this view and rejects it when the
+        // configuration revision has moved since.
+        zone_id: if legacy {
+            String::new()
+        } else {
+            zone.ident.zone_id.to_string()
+        },
+        config_revision: zone.ident.config_revision,
     };
     match fwd.forward(req).await {
         None => (answer(wire::RCODE_SERVFAIL), UPDATE_FAILED),

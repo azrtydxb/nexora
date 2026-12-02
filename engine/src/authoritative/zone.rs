@@ -39,7 +39,23 @@ pub struct Node {
     pub flags: u8,
 }
 
+/// Per-node allowance for the map entry, `Arc` header and ordering overhead.
+const NODE_OVERHEAD: usize = 96;
+
 impl Node {
+    /// Approximate heap bytes owned by this node.
+    fn heap_bytes(&self) -> usize {
+        let rrset = |s: &RRset| {
+            size_of::<RRset>()
+                + s.rdata
+                    .iter()
+                    .chain(&s.sigs)
+                    .map(|d| d.len() + size_of::<Box<[u8]>>())
+                    .sum::<usize>()
+        };
+        size_of::<Node>() + self.owner.len() + self.rrsets.iter().map(rrset).sum::<usize>()
+    }
+
     /// The RRset of `rtype`, ignoring signature-only placeholders.
     pub fn get(&self, rtype: u16) -> Option<&RRset> {
         self.rrsets
@@ -75,6 +91,14 @@ pub struct DeltaRecords {
 }
 
 impl DeltaRecords {
+    /// Approximate heap bytes of the journal step.
+    pub fn heap_bytes(&self) -> usize {
+        let rec = |r: &OwnedRecord| size_of::<OwnedRecord>() + r.owner.len() + r.rdata.len();
+        size_of::<DeltaRecords>()
+            + self.deleted.iter().map(rec).sum::<usize>()
+            + self.added.iter().map(rec).sum::<usize>()
+    }
+
     /// Owned copies of a parsed NZF1 delta's deleted (`a`) and added (`b`) records.
     pub fn from_parsed(p: &Parsed<'_>) -> DeltaRecords {
         let own = |rs: &[RecordRef<'_>]| {
@@ -116,6 +140,41 @@ pub enum ZoneError {
     BadRrsig,
 }
 
+/// Stable zone-view identifier (`AuthZone.zone_id`).
+pub type ZoneId = Arc<str>;
+
+/// Prefix of the identifier derived from the name when management sent no `zone_id`.
+pub const LEGACY_ID_PREFIX: &str = "legacy:";
+
+/// Identity of one concrete zone view; shared by every `Zone` clone of that view.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ViewIdent {
+    /// `AuthZone.zone_id`, or `legacy:<name>` when management sent none (see [`ViewIdent::is_legacy`]).
+    pub zone_id: ZoneId,
+    /// Shared by all views of one origin; empty when the zone is not part of a split family.
+    pub family_id: Arc<str>,
+    /// Empty for the default view.
+    pub view_name: Arc<str>,
+    pub config_revision: u64,
+}
+
+impl ViewIdent {
+    /// The identity of a zone whose management plane sent no identifiers.
+    pub fn legacy(origin: &[u8]) -> ViewIdent {
+        ViewIdent {
+            zone_id: format!("{LEGACY_ID_PREFIX}{}", super::name::to_ascii(origin)).into(),
+            family_id: "".into(),
+            view_name: "".into(),
+            config_revision: 0,
+        }
+    }
+
+    /// `zone_id` was derived from the name; there is no real identifier to report to management.
+    pub fn is_legacy(&self) -> bool {
+        self.zone_id.starts_with(LEGACY_ID_PREFIX)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Zone {
     origin: Box<[u8]>,
@@ -147,6 +206,22 @@ pub struct Zone {
     pub allow_query: Option<crate::acl::Acl>,
     /// Sources allowed to send UPDATE (`None`: any; TSIG is still required), set by the loader.
     pub update_allow: Option<crate::acl::Acl>,
+    /// Which concrete view this is, set by the loader.
+    pub ident: Arc<ViewIdent>,
+    /// Lowercase wire names of the TSIG keys bound to this view for transfers, set by the loader.
+    pub transfer_bind_keys: Vec<Box<[u8]>>,
+    /// Client networks selecting this view (named views only), set by the loader.
+    pub match_cidrs: Vec<ipnet::IpNet>,
+    /// Management marked the view UNAVAILABLE: its clients get SERVFAIL, never another view.
+    pub unavailable: bool,
+    /// Built by [`Zone::unavailable_placeholder`]: holds no real data, so no later load may reuse
+    /// or advance it.
+    pub placeholder: bool,
+    /// Approximate heap bytes of the record tree, set by `finalize`.
+    tree_bytes: usize,
+    /// Signed zone: the earliest RRSIG expiration (Unix seconds, 32-bit serial arithmetic) over
+    /// every servable RRset of the image, set by `finalize`. `None` for an unsigned zone.
+    sig_until: Option<u32>,
 }
 
 fn covered(r: &RecordRef<'_>) -> Result<(u16, bool), ZoneError> {
@@ -276,6 +351,7 @@ impl Zone {
         canon_key(&origin, &mut apex_key);
         let mut offs = [0u16; 128];
         let origin_labels = label_offsets(&origin, &mut offs);
+        let ident = Arc::new(ViewIdent::legacy(&origin));
         let mut zone = Zone {
             origin,
             apex_key: apex_key.into(),
@@ -295,6 +371,13 @@ impl Zone {
             update_keys: Vec::new(),
             allow_query: None,
             update_allow: None,
+            ident,
+            transfer_bind_keys: Vec::new(),
+            match_cidrs: Vec::new(),
+            unavailable: false,
+            placeholder: false,
+            tree_bytes: 0,
+            sig_until: None,
         };
         let mut key = Vec::with_capacity(512);
         for r in &p.a {
@@ -346,6 +429,13 @@ impl Zone {
             update_keys: Vec::new(),
             allow_query: None,
             update_allow: None,
+            ident: self.ident.clone(),
+            transfer_bind_keys: Vec::new(),
+            match_cidrs: Vec::new(),
+            unavailable: false,
+            placeholder: false,
+            tree_bytes: 0,
+            sig_until: None,
         };
         zone.finalize()?;
         Ok(zone)
@@ -426,6 +516,7 @@ impl Zone {
             }
         }
 
+        self.sig_until = self.earliest_sig_expiry();
         self.nsec = self
             .nodes
             .iter()
@@ -443,7 +534,97 @@ impl Zone {
             .get(&self.apex_key)
             .and_then(|n| n.get(T_NSEC3PARAM))
             .map(|s| s.rdata[0].clone());
+        self.tree_bytes = self
+            .nodes
+            .iter()
+            .map(|(k, n)| k.len() + NODE_OVERHEAD + n.heap_bytes())
+            .sum();
         Ok(())
+    }
+
+    /// The earliest RRSIG expiration of a signed zone. Every RRSIG of a servable RRset counts
+    /// (occluded nodes below a cut and signature-only placeholders never reach an answer): a
+    /// zone whose signer stopped re-signing expires piecemeal, and any expired signature means
+    /// some answer or denial proof would no longer validate.
+    fn earliest_sig_expiry(&self) -> Option<u32> {
+        self.apex().get(T_DNSKEY)?;
+        let mut earliest: Option<u32> = None;
+        for n in self
+            .nodes
+            .values()
+            .filter(|n| n.flags & NODE_BELOW_CUT == 0)
+        {
+            for s in n.rrsets.iter().filter(|s| !s.rdata.is_empty()) {
+                for sig in &s.sigs {
+                    // type covered, algorithm, labels, original TTL, then the expiration.
+                    let exp = u32::from_be_bytes([sig[8], sig[9], sig[10], sig[11]]);
+                    if earliest.is_none_or(|e| (exp.wrapping_sub(e) as i32) < 0) {
+                        earliest = Some(exp);
+                    }
+                }
+            }
+        }
+        earliest
+    }
+
+    /// A stand-in for a view management marked UNAVAILABLE that has no image yet: an apex with a
+    /// placeholder SOA, serial 0, and `unavailable` set. It is never answered from.
+    pub fn unavailable_placeholder(origin: &[u8]) -> Result<Zone, ZoneError> {
+        // MNAME ".", RNAME ".", serial 0, refresh/retry/expire/minimum 0.
+        let rdata = [0u8; 22];
+        let rec = RecordRef {
+            owner: origin,
+            rtype: T_SOA,
+            class: 1,
+            ttl: 0,
+            rdata: &rdata,
+        };
+        let p = Parsed {
+            kind: Kind::Full,
+            origin,
+            serial: 0,
+            from_serial: 0,
+            a: vec![rec],
+            b: Vec::new(),
+        };
+        let mut z = Zone::from_image(&p)?;
+        z.unavailable = true;
+        z.placeholder = true;
+        Ok(z)
+    }
+
+    /// The view answers SERVFAIL: an expired secondary or a view management marked UNAVAILABLE.
+    #[inline]
+    pub fn must_servfail(&self) -> bool {
+        self.expired || self.unavailable
+    }
+
+    /// Some RRSIG of the signed zone has expired by the wall clock, so a DNSSEC answer from it
+    /// would not validate (spec S-4: SERVFAIL, never stripped signatures). One relaxed load of
+    /// the cached clock for a signed zone, nothing for an unsigned one.
+    #[inline]
+    pub fn sigs_expired(&self) -> bool {
+        self.sigs_expired_at(crate::clock::unix_secs())
+    }
+
+    /// [`Zone::sigs_expired`] at `now` (Unix seconds, truncated to 32 bits). A signature is
+    /// valid through its expiration second (RFC 4034 §3.1.5).
+    #[inline]
+    pub fn sigs_expired_at(&self, now: u32) -> bool {
+        self.sig_until
+            .is_some_and(|until| (now.wrapping_sub(until) as i32) > 0)
+    }
+
+    /// Management marked this view UNAVAILABLE.
+    #[inline]
+    pub fn is_unavailable(&self) -> bool {
+        self.unavailable
+    }
+
+    /// Approximate heap bytes of the record tree and the IXFR journal. Nodes shared with another
+    /// view are counted again, which keeps the memory budget conservative.
+    pub fn heap_bytes(&self) -> usize {
+        self.tree_bytes + self.deltas.iter().map(|d| d.heap_bytes()).sum::<usize>()
     }
 
     /// Lowercase wire origin.

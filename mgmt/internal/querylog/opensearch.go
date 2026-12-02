@@ -84,6 +84,10 @@ type osSource struct {
 		RPZAction    string `json:"nexora.rpz"`
 		ACLRefused   string `json:"nexora.acl.refused"`
 		Raced        int64  `json:"nexora.upstream_raced"`
+		ZoneID       string `json:"nexora.zone.id"`
+		ZoneFamily   string `json:"nexora.zone.family_id"`
+		ZoneView     string `json:"nexora.zone.view"`
+		ZoneRevision int64  `json:"nexora.zone.config_revision"`
 	} `json:"attributes"`
 }
 
@@ -148,6 +152,7 @@ func (o *OpenSearch) Search(ctx context.Context, q Query) (Page, error) {
 			ListID: a.ListID, Category: a.Category, DurationUS: a.DurationUS,
 			Source: a.Source, Rule: a.Rule, PolicyGroupID: a.PolicyGroup, RPZZoneID: a.RPZZone, RPZAction: rpzAction,
 			ACLRefused: a.ACLRefused, UpstreamsRaced: a.Raced,
+			ZoneID: a.ZoneID, ZoneFamilyID: a.ZoneFamily, ViewName: a.ZoneView, ConfigRevision: a.ZoneRevision,
 		})
 	}
 	return page, nil
@@ -215,16 +220,30 @@ func (o *OpenSearch) search(ctx context.Context, body map[string]any) (*opensear
 	return resp, nil
 }
 
+// osTime renders a range bound with an explicit millisecond fraction. OpenSearch stores @timestamp
+// at millisecond precision, and for lte it fills date components missing from the string with their
+// maximum: "...:23Z" (what RFC3339Nano prints for a whole second) matches up to :23.999, pulling in
+// records a millisecond past the bound. The bound is rounded inward (up for gte, down for lte), so
+// a sub-millisecond remainder cannot admit a record outside the requested range.
+func osTime(t time.Time, lower bool) string {
+	t = t.UTC()
+	floor := t.Truncate(time.Millisecond)
+	if lower && !floor.Equal(t) {
+		floor = floor.Add(time.Millisecond)
+	}
+	return floor.Format("2006-01-02T15:04:05.000Z")
+}
+
 // filterClauses is the bool filter of q's time range and field filters (limit and cursor aside).
 func filterClauses(q Query) []map[string]any {
 	filters := []map[string]any{}
 	if !q.From.IsZero() || !q.To.IsZero() {
 		r := map[string]any{}
 		if !q.From.IsZero() {
-			r["gte"] = q.From.UTC().Format(time.RFC3339Nano)
+			r["gte"] = osTime(q.From, true)
 		}
 		if !q.To.IsZero() {
-			r["lte"] = q.To.UTC().Format(time.RFC3339Nano)
+			r["lte"] = osTime(q.To, false)
 		}
 		filters = append(filters, map[string]any{"range": map[string]any{"@timestamp": r}})
 	}
@@ -244,6 +263,7 @@ func filterClauses(q Query) []map[string]any {
 		{"dns.question.type", q.QTypes}, {"dns.response.code", q.RCodes}, {"nexora.cache", q.Caches},
 		{"nexora.filter.category", q.Categories}, {"nexora.filter.source", q.Sources},
 		{"nexora.filter.list_id", q.ListIDs}, {"nexora.engine.id", q.EngineIDs},
+		{"nexora.zone.id", q.ZoneIDs}, {"nexora.zone.family_id", q.FamilyIDs}, {"nexora.zone.view", q.ViewNames},
 	} {
 		if len(f.values) > 0 {
 			filters = append(filters, terms(f.field, f.values))

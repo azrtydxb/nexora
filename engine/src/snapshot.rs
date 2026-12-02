@@ -11,6 +11,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub const SNAPSHOT_FILE: &str = "snapshot.binpb";
+/// Environment variable that sets the authoritative memory budget in bytes.
+pub const AUTH_MAX_BYTES_ENV: &str = "NEXORA_ENGINE_AUTH_MAX_BYTES";
+/// The authoritative memory budget when [`AUTH_MAX_BYTES_ENV`] is unset.
+pub const DEFAULT_AUTH_MAX_BYTES: u64 = 4 << 30;
 const MIN_CACHE_BYTES: u64 = 1 << 20;
 const TIMEOUT_MS: std::ops::RangeInclusive<u32> = 50..=5000;
 
@@ -86,6 +90,7 @@ pub fn validate(s: &ConfigSnapshot, applied_version: u64) -> Result<(), Snapshot
         for (field, cidrs) in [
             ("allow_query_cidrs", &z.allow_query_cidrs),
             ("update_allow_cidrs", &z.update_allow_cidrs),
+            ("match_cidrs", &z.match_cidrs),
         ] {
             crate::acl::Acl::parse(cidrs).map_err(|e| {
                 SnapshotError::Invalid(format!("auth zone {} {field}: {e}", z.name))
@@ -154,6 +159,31 @@ pub fn validate(s: &ConfigSnapshot, applied_version: u64) -> Result<(), Snapshot
 
 fn ref_blobs(refs: &[crate::proto::FilterListRef]) -> impl Iterator<Item = &BlobRef> {
     refs.iter().filter_map(|r| r.blob.as_ref())
+}
+
+/// The ceiling on the hosted zones' memory (images, journals and view matchers) the engine accepts,
+/// a second check behind the management plane's own budget (2 GiB by default; split DNS S-12):
+/// `env` (the value of [`AUTH_MAX_BYTES_ENV`]) when it is a positive integer, else
+/// [`DEFAULT_AUTH_MAX_BYTES`]. The engine's estimate counts decoded trees, which exceed raw image
+/// sizes, so the default is deliberately looser than management's.
+pub fn auth_max_bytes(env: Option<&str>) -> u64 {
+    env.and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|n| *n > 0)
+        .unwrap_or(DEFAULT_AUTH_MAX_BYTES)
+}
+
+/// Rejects a runtime whose hosted zones need more than `cap` bytes.
+pub fn check_auth_budget(
+    set: &crate::authoritative::set::AuthSet,
+    cap: u64,
+) -> Result<(), SnapshotError> {
+    let used = set.heap_bytes();
+    if used > cap {
+        return Err(SnapshotError::Invalid(format!(
+            "hosted zones need {used} bytes (images, journals and view matchers), over the {cap} byte authoritative memory budget"
+        )));
+    }
+    Ok(())
 }
 
 /// Also keeps blob names safe to join onto a directory.
@@ -246,5 +276,18 @@ pub fn apply_with(
     ApplyOutcome::Applied {
         version,
         persist_error,
+    }
+}
+
+#[cfg(test)]
+mod budget_tests {
+    use super::*;
+
+    #[test]
+    fn auth_budget_default_is_looser_than_managements_two_gib() {
+        assert!(auth_max_bytes(None) >= 2 << 30);
+        assert_eq!(auth_max_bytes(Some("12345")), 12345);
+        assert_eq!(auth_max_bytes(Some("0")), DEFAULT_AUTH_MAX_BYTES);
+        assert_eq!(auth_max_bytes(Some("junk")), DEFAULT_AUTH_MAX_BYTES);
     }
 }

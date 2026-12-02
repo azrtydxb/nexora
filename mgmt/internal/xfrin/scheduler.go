@@ -183,44 +183,123 @@ func (s *Scheduler) refreshLocked(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
-// Notify handles a NOTIFY for zoneName forwarded by an engine from source ("ip:port"): when source
-// is one of the secondary zone's primaries, the zone is refreshed now.
-func (s *Scheduler) Notify(ctx context.Context, zoneName, source string) error {
-	return s.Store.InTx(ctx, func(tx pgx.Tx) error { return s.NotifyTx(ctx, tx, zoneName, source) })
+// Notification is a NOTIFY an engine forwarded. ZoneID, TSIGKey and ConfigRevision are what the
+// engine resolved for a split family (proto NotifyReceived 1400-1402); all three are empty for a
+// legacy default-only zone, which is then found by name.
+type Notification struct {
+	Zone           string // wire zone name
+	Source         string // "ip:port" of the NOTIFY sender
+	ZoneID         string // concrete view the engine matched; empty: by name
+	TSIGKey        string // name of the TSIG key that verified the NOTIFY; empty: unsigned
+	ConfigRevision uint64 // zones.config_revision the engine held for ZoneID
 }
 
-// NotifyTx schedules a refresh using the caller's transaction. No transfer IO is
-// performed here; the scheduler observes the notification only after commit.
+// Notify handles a legacy by-name NOTIFY for zoneName forwarded by an engine from source
+// ("ip:port"): when source is one of the secondary zone's primaries, the zone is refreshed now.
+func (s *Scheduler) Notify(ctx context.Context, zoneName, source string) error {
+	return s.NotifyEvent(ctx, Notification{Zone: zoneName, Source: source})
+}
+
+// NotifyEvent routes n in its own transaction; see NotifyEventTx.
+func (s *Scheduler) NotifyEvent(ctx context.Context, n Notification) error {
+	return s.Store.InTx(ctx, func(tx pgx.Tx) error { return s.NotifyEventTx(ctx, tx, n) })
+}
+
+// NotifyTx is the by-name NOTIFY of a default-only zone using the caller's transaction.
 func (s *Scheduler) NotifyTx(ctx context.Context, tx pgx.Tx, zoneName, source string) error {
-	host, _, err := net.SplitHostPort(source)
-	if err != nil {
+	return s.NotifyEventTx(ctx, tx, Notification{Zone: zoneName, Source: source})
+}
+
+// NotifyEventTx schedules a refresh using the caller's transaction. No transfer IO is performed
+// here; the scheduler observes the notification only after commit.
+//
+// With a ZoneID the row is locked and must be a secondary in an active or staged state whose name
+// is the NOTIFY zone and whose config_revision is the one the engine held (older: refused as
+// stale); (source IP, TSIGKey) must then be one of that view's own primary endpoints. Only that
+// one view is refreshed; siblings are never refreshed as a guess. Without a ZoneID only a family
+// without named views is found, by name; a split family cannot be woken by name.
+func (s *Scheduler) NotifyEventTx(ctx context.Context, tx pgx.Tx, n Notification) error {
+	ignored := func(format string, args ...any) error {
 		NotifyIgnored.Inc()
-		return fmt.Errorf("NOTIFY source %q is not ip:port", source)
+		return fmt.Errorf(format, args...)
+	}
+	host, _, err := net.SplitHostPort(n.Source)
+	if err != nil {
+		return ignored("NOTIFY source %q is not ip:port", n.Source)
 	}
 	ip, err := netip.ParseAddr(host)
 	if err != nil {
-		NotifyIgnored.Inc()
-		return fmt.Errorf("NOTIFY source %q is not ip:port", source)
+		return ignored("NOTIFY source %q is not ip:port", n.Source)
 	}
-	var id uuid.UUID
-	var raw []byte
-	err = tx.QueryRow(ctx, "SELECT id, primaries FROM zones WHERE name = $1 AND kind = 'secondary' FOR UPDATE", dns.CanonicalName(zoneName)).Scan(&id, &raw)
-	if errors.Is(err, pgx.ErrNoRows) {
-		NotifyIgnored.Inc()
-		return fmt.Errorf("NOTIFY for %q: no such secondary zone", zoneName)
-	}
-	if err != nil {
-		return store.MapError(err)
+	name := dns.CanonicalName(n.Zone)
+	var (
+		id       uuid.UUID
+		raw      []byte
+		split    bool
+		revision int64
+	)
+	if n.ZoneID == "" {
+		err = tx.QueryRow(ctx, `SELECT z.id, z.primaries, EXISTS (SELECT 1 FROM zones v WHERE v.view_of = z.id), z.config_revision
+			FROM zones z WHERE z.name = $1 AND z.kind = 'secondary' AND z.view_of IS NULL FOR UPDATE OF z`, name).Scan(&id, &raw, &split, &revision)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ignored("NOTIFY for %q: no such secondary zone", n.Zone)
+		}
+		if err != nil {
+			return store.MapError(err)
+		}
+		if split {
+			return ignored("NOTIFY for %q without a view id: the zone has named views", n.Zone)
+		}
+	} else {
+		if id, err = uuid.Parse(n.ZoneID); err != nil {
+			return ignored("NOTIFY zone id %q is not a UUID", n.ZoneID)
+		}
+		var kind, state, rowName string
+		err = tx.QueryRow(ctx, `SELECT z.name, z.kind, z.state, z.primaries, z.config_revision,
+				EXISTS (SELECT 1 FROM zones v WHERE v.view_of = COALESCE(z.view_of, z.id))
+			FROM zones z WHERE z.id = $1 FOR UPDATE OF z`, id).Scan(&rowName, &kind, &state, &raw, &revision, &split)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ignored("NOTIFY for %q: zone %s does not exist", n.Zone, id)
+		}
+		if err != nil {
+			return store.MapError(err)
+		}
+		switch {
+		case kind != "secondary":
+			return ignored("NOTIFY for %s: view %s is %s, not a secondary", n.Zone, id, kind)
+		case state != zone.ZoneStateActive && state != zone.ZoneStateStaged:
+			return ignored("NOTIFY for %s: view %s is in state %q", n.Zone, id, state)
+		case dns.CanonicalName(rowName) != name:
+			return ignored("NOTIFY for %q names view %s of zone %s", n.Zone, id, rowName)
+		case revision < 0 || uint64(revision) != n.ConfigRevision:
+			return ignored("NOTIFY for %s view %s: stale configuration revision %d (current %d)", n.Zone, id, n.ConfigRevision, revision)
+		case split && n.TSIGKey == "":
+			return ignored("NOTIFY for %s view %s: unsigned NOTIFY for a split family", n.Zone, id)
+		}
 	}
 	var primaries []zone.Endpoint
 	if err := json.Unmarshal(raw, &primaries); err != nil {
-		return fmt.Errorf("zone %s primaries: %w", zoneName, err)
+		return fmt.Errorf("zone %s primaries: %w", n.Zone, err)
 	}
 	for _, p := range primaries {
-		if ap, err := netip.ParseAddrPort(p.Address); err == nil && ap.Addr().Unmap() == ip.Unmap() {
+		ap, err := netip.ParseAddrPort(p.Address)
+		if err != nil || ap.Addr().Unmap() != ip.Unmap() {
+			continue
+		}
+		if n.ZoneID == "" {
+			// Legacy default-only NOTIFY: the source address alone selects, as before.
+			return zone.RequestRefresh(ctx, tx, id, "notify")
+		}
+		var keyName string
+		if p.TSIGKeyID != nil {
+			err := tx.QueryRow(ctx, "SELECT name FROM tsig_keys WHERE id = $1", *p.TSIGKeyID).Scan(&keyName)
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return store.MapError(err)
+			}
+		}
+		if dns.CanonicalName(keyName) == dns.CanonicalName(n.TSIGKey) && (keyName == "") == (n.TSIGKey == "") {
 			return zone.RequestRefresh(ctx, tx, id, "notify")
 		}
 	}
-	NotifyIgnored.Inc()
-	return fmt.Errorf("NOTIFY for %s from %s: source is not a primary", zoneName, source)
+	return ignored("NOTIFY for %s view %s from %s key %q: not one of the view's primary endpoints", n.Zone, id, n.Source, n.TSIGKey)
 }

@@ -17,7 +17,12 @@ import (
 func zoneEndpointsOut(eps []zone.Endpoint) []ZoneEndpoint {
 	out := make([]ZoneEndpoint, 0, len(eps))
 	for _, ep := range eps {
-		out = append(out, ZoneEndpoint{Address: ep.Address, TsigKeyId: ep.TSIGKeyID})
+		o := ZoneEndpoint{Address: ep.Address, TsigKeyId: ep.TSIGKeyID}
+		if ep.LocalAddress != "" {
+			la, ack := ep.LocalAddress, ep.LocalAddressNATAck
+			o.LocalAddress, o.LocalAddressNatAck = &la, &ack
+		}
+		out = append(out, o)
 	}
 	return out
 }
@@ -25,7 +30,14 @@ func zoneEndpointsOut(eps []zone.Endpoint) []ZoneEndpoint {
 func zoneEndpointsIn(eps []ZoneEndpoint) []zone.Endpoint {
 	out := make([]zone.Endpoint, 0, len(eps))
 	for _, ep := range eps {
-		out = append(out, zone.Endpoint{Address: ep.Address, TSIGKeyID: ep.TsigKeyId})
+		o := zone.Endpoint{Address: ep.Address, TSIGKeyID: ep.TsigKeyId}
+		if ep.LocalAddress != nil {
+			o.LocalAddress = *ep.LocalAddress
+		}
+		if ep.LocalAddressNatAck != nil {
+			o.LocalAddressNATAck = *ep.LocalAddressNatAck
+		}
+		out = append(out, o)
 	}
 	return out
 }
@@ -54,6 +66,8 @@ func zoneOut(z *zone.Zone) Zone {
 		ZonemdGenerate:  z.ZonemdGenerate, ZonemdVerify: ZonemdVerify(z.ZonemdVerify),
 		ZonemdStatus: ZonemdStatus(z.ZonemdStatus), ZonemdError: z.ZonemdError,
 		CatalogZoneId: z.CatalogZoneID, CatalogMemberLabel: z.CatalogMemberLabel,
+		ViewCount: z.ViewCount, ViewOf: z.ViewOf, ViewName: z.ViewName, State: ZoneState(z.State),
+		MatchCidrs: prefixesOut(z.MatchCIDRs), ConfigRevision: z.ConfigRevision,
 	}
 	if z.Kind == "secondary" {
 		out.SecondaryStatus = &ZoneSecondaryStatus{
@@ -71,10 +85,11 @@ func zoneErr(err error) error {
 	switch {
 	case errors.Is(err, zone.ErrCatalogManaged):
 		return coded(http.StatusConflict, "catalog_managed", "%s", err.Error())
-	case errors.As(err, &zve) && (zve.Code == "invalid_zonemd" || zve.Code == "invalid_catalog_zone_id"):
+	case errors.As(err, &zve) && (zve.Code == "invalid_zonemd" || zve.Code == "invalid_catalog_zone_id" ||
+		zve.Code == "invalid_endpoint" || zve.Code == "nat_ack_required"):
 		return coded(http.StatusBadRequest, zve.Code, "%s", zve.Message)
 	}
-	return err
+	return conflictErr(err)
 }
 
 // UnmarshalJSON decodes a ZoneUpdate, keeping an explicit "catalog_zone_id": null apart from an
@@ -324,7 +339,8 @@ func (h *handlers) UpdateZone(ctx context.Context, req UpdateZoneRequestObject) 
 }
 
 func (h *handlers) DeleteZone(ctx context.Context, req DeleteZoneRequestObject) (DeleteZoneResponseObject, error) {
-	if err := h.d.Zones.DeleteZone(ctx, PrincipalFrom(ctx).Actor(), req.ZoneId, req.Params.Revision); err != nil {
+	cascade := req.Params.Cascade != nil && *req.Params.Cascade
+	if err := h.d.Zones.DeleteZoneCascade(ctx, PrincipalFrom(ctx).Actor(), req.ZoneId, req.Params.Revision, cascade); err != nil {
 		return nil, zoneErr(err)
 	}
 	return DeleteZone204Response{}, nil

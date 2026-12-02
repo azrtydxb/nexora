@@ -3,6 +3,7 @@
 use crate::acl::Acl;
 use crate::authoritative::loader::{self, LoadCounts};
 use crate::authoritative::set::AuthSet;
+use crate::authoritative::zone::ZoneId;
 use crate::cache::{Cache, CacheSettings};
 use crate::filter::calibrate::{self, Calibration};
 use crate::filter::index::IndexError;
@@ -72,8 +73,8 @@ pub struct Runtime {
     pub auth: Arc<AuthSet>,
     /// How the zones of this runtime were loaded, counted once by `authoritative::after_apply`.
     pub auth_loads: LoadCounts,
-    /// Lowercase wire origin and serial of zones that are new or changed serial in this runtime.
-    pub auth_changed: Vec<(Box<[u8]>, u32)>,
+    /// Id and serial of zone views that are new or changed serial in this runtime.
+    pub auth_changed: Vec<(ZoneId, u32)>,
     /// Record labels of this version and up to [`LABEL_HISTORY`] - 1 earlier ones, newest first.
     pub labels: Arc<[Arc<RecordLabels>]>,
     /// ODoH target and proxy roles (M8); keys live in `Shared.odoh`.
@@ -267,6 +268,14 @@ impl Runtime {
         let empty = AuthSet::empty();
         let loaded = loader::load(previous.map_or(&empty, |p| &*p.auth), &s.auth_zones, blobs)
             .map_err(|e| SnapshotError::Invalid(e.to_string()))?;
+        // Second check behind management's budget; the candidate set is complete here, so a
+        // rejection leaves the previous runtime serving.
+        let auth_cap = crate::snapshot::auth_max_bytes(
+            std::env::var(crate::snapshot::AUTH_MAX_BYTES_ENV)
+                .ok()
+                .as_deref(),
+        );
+        crate::snapshot::check_auth_budget(&loaded.set, auth_cap)?;
 
         let t = s.telemetry.clone().unwrap_or_default();
         Ok(Runtime {

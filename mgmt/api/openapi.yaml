@@ -681,6 +681,27 @@ components:
         rpz_action: { type: string }
         rewrite_answer: { type: string }
         upstreams_raced: { type: integer }
+        zone_id:
+          {
+            type: string,
+            description: "The zone (view) that answered or refused an authoritative query; omitted for recursive queries.",
+          }
+        zone_family_id:
+          {
+            type: string,
+            description: "The default zone of the answering view's family; omitted when there is no zone.",
+          }
+        view_name:
+          {
+            type: string,
+            description: "The answering view; 'default' for the default view. Omitted when there is no zone.",
+          }
+        config_revision:
+          {
+            type: integer,
+            format: int64,
+            description: "The answering view's configuration revision; omitted when there is no zone.",
+          }
         threat:
           type: [object, "null"]
           description: The cached AI threat verdict for the name; null when none is cached or AI is off.
@@ -1275,6 +1296,16 @@ components:
       properties:
         address: { type: string, description: "ip:port" }
         tsig_key_id: { type: [string, "null"], format: uuid }
+        local_address:
+          {
+            type: string,
+            description: "Optional source IP (literal) transfers to this primary leave from (split-DNS source binding).",
+          }
+        local_address_nat_ack:
+          {
+            type: boolean,
+            description: "Required true with local_address: management pods are usually SNATed, so the binding is only honest if the operator confirms it.",
+          }
     ZoneTransfer:
       type: object
       required: [allow_cidrs]
@@ -1374,6 +1405,12 @@ components:
           zonemd_status,
           zonemd_error,
           catalog_member_label,
+          view_count,
+          view_of,
+          view_name,
+          state,
+          match_cidrs,
+          config_revision,
         ]
       properties:
         allow_query_cidrs:
@@ -1415,6 +1452,419 @@ components:
         zonemd_status: { $ref: "#/components/schemas/ZonemdStatus" }
         zonemd_error: { type: string }
         catalog_member_label: { type: string }
+        view_count:
+          {
+            type: integer,
+            description: "Named views of a default zone; 0 for a named view and for a zone without views.",
+          }
+        view_of:
+          {
+            type: [string, "null"],
+            format: uuid,
+            description: "Default zone of a named view; null for a default zone.",
+          }
+        view_name:
+          {
+            type: string,
+            description: "Label of a named view; empty for a default zone.",
+          }
+        state:
+          {
+            type: string,
+            enum: [staged, active],
+            description: "A staged named view is not served until it is activated.",
+          }
+        match_cidrs:
+          {
+            type: array,
+            items: { type: string },
+            description: "Client prefixes that select a named view; empty for a default zone.",
+          }
+        config_revision:
+          {
+            type: integer,
+            format: int64,
+            description: "Moves with matcher, state and binding changes, not with record edits.",
+          }
+    ZoneView:
+      type: object
+      description: One concrete view of a zone family. The default is the view that serves every client no named view claims.
+      required:
+        [
+          id,
+          family_id,
+          name,
+          is_default,
+          kind,
+          state,
+          match_cidrs,
+          revision,
+          config_revision,
+          serial,
+          loaded,
+          engine_group_id,
+        ]
+      properties:
+        id:
+          {
+            type: string,
+            format: uuid,
+            description: "Concrete zone ID; use it with the /zones/{zoneId}/records and DNSSEC endpoints.",
+          }
+        family_id:
+          { type: string, format: uuid, description: "ID of the default zone." }
+        name:
+          {
+            type: string,
+            description: 'View label; "default" for the default view.',
+          }
+        is_default: { type: boolean }
+        kind: { type: string, enum: [primary, secondary] }
+        state: { type: string, enum: [staged, active] }
+        match_cidrs: { type: array, items: { type: string } }
+        revision: { type: integer, format: int64 }
+        config_revision: { type: integer, format: int64 }
+        serial: { type: integer, format: int64 }
+        loaded:
+          {
+            type: boolean,
+            description: "Secondary views: the first transfer completed.",
+          }
+        engine_group_id: { type: [string, "null"], format: uuid }
+    ZoneViewList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          {
+            type: array,
+            items: { $ref: "#/components/schemas/ZoneView" },
+            description: "The default view first, then the named views ordered by name.",
+          }
+    ZoneViewCreate:
+      type: object
+      required: [name, cidrs]
+      properties:
+        name:
+          {
+            type: string,
+            description: '1-63 lowercase letters, digits or hyphens; not "default".',
+          }
+        cidrs: { type: array, items: { type: string }, minItems: 1 }
+        kind: { type: string, enum: [primary, secondary], default: primary }
+        clone_default:
+          {
+            type: boolean,
+            default: false,
+            description: "Primary views: copy the default's records once. Signing material, journals, transfer credentials and UPDATE grants are never copied.",
+          }
+        nameservers:
+          {
+            type: array,
+            items: { type: string },
+            description: "Primary views that are not cloned: apex NS targets.",
+          }
+        primaries:
+          {
+            type: array,
+            items: { $ref: "#/components/schemas/ZoneEndpoint" },
+            description: "Secondary views: upstream endpoints.",
+          }
+    ZoneViewUpdate:
+      type: object
+      required: [revision]
+      properties:
+        revision: { type: integer, format: int64 }
+        name: { type: string }
+        cidrs: { type: array, items: { type: string }, minItems: 1 }
+    ZoneRevisionBody:
+      type: object
+      required: [revision]
+      properties:
+        revision: { type: integer, format: int64 }
+    ZoneEngineGroupUpdate:
+      type: object
+      required: [revision, engine_group_id]
+      properties:
+        revision:
+          {
+            type: integer,
+            format: int64,
+            description: "Revision of the default zone.",
+          }
+        engine_group_id:
+          {
+            type: [string, "null"],
+            format: uuid,
+            description: "null: served by every engine group.",
+          }
+    ZoneViewPreviewRequest:
+      type: object
+      required: [address]
+      properties:
+        address:
+          {
+            type: string,
+            description: "Client IP address; an IPv4-mapped IPv6 address is looked up as IPv4.",
+          }
+    ZoneViewPreview:
+      type: object
+      description: Read-only evaluation of view selection and the query ACL. It does not simulate the rest of the resolution chain.
+      required: [address, view, matched_cidr, query_acl]
+      properties:
+        address:
+          { type: string, description: "The address as evaluated (unmapped)." }
+        view: { $ref: "#/components/schemas/ZoneView" }
+        matched_cidr:
+          {
+            type: [string, "null"],
+            description: "Winning client prefix; null when the default serves the client.",
+          }
+        query_acl:
+          type: object
+          required: [allowed, source, cidrs]
+          properties:
+            allowed: { type: boolean }
+            source:
+              {
+                type: string,
+                enum: [zone, access_control],
+                description: "zone: the view's allow_query_cidrs. access_control: the global authoritative_allow_cidrs.",
+              }
+            cidrs: { type: array, items: { type: string } }
+    ZoneTransferBinding:
+      type: object
+      required: [view_id, key_id]
+      properties:
+        view_id: { type: string, format: uuid }
+        key_id: { type: string, format: uuid }
+    ZoneTransferBindingList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          {
+            type: array,
+            items: { $ref: "#/components/schemas/ZoneTransferBinding" },
+          }
+    SplitDNSBlocker:
+      type: object
+      required: [kind, id, name, missing]
+      properties:
+        kind: { type: string, enum: [engine, instance, gate] }
+        id: { type: string }
+        name: { type: string }
+        missing:
+          {
+            type: array,
+            items: { type: string },
+            description: "Missing capabilities.",
+          }
+        reason: { type: string }
+    ViewConflictError:
+      type: object
+      description: A 409. split_dns_incompatible lists the blockers.
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        blockers:
+          {
+            type: array,
+            items: { $ref: "#/components/schemas/SplitDNSBlocker" },
+          }
+    DnssecConflictError:
+      type: object
+      description: A 409 of a DNSSEC change. dnssec_algorithm_mismatch names the other signed views and their algorithm (conflicts); dnssec_trust lists the blocking cells; dnssec_external_parent_unacknowledged needs acknowledgeZoneExternalParent first; parent_hosted refuses an acknowledgement.
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        requested_algorithm: { type: integer }
+        conflicts:
+          {
+            type: array,
+            items: { $ref: "#/components/schemas/DnssecAlgorithmConflict" },
+          }
+        cells:
+          {
+            type: array,
+            items: { $ref: "#/components/schemas/DnssecTrustCell" },
+          }
+    DnssecAlgorithmConflict:
+      type: object
+      required: [view, algorithm]
+      properties:
+        view: { type: string, description: "'default view' or 'view <name>'." }
+        algorithm: { type: integer }
+    FamilyDSEntry:
+      type: object
+      required: [view_id, view_name, key_id, key_tag, algorithm, status, ds]
+      properties:
+        view_id: { type: string, format: uuid }
+        view_name:
+          { type: string, description: "'default' for the default view." }
+        key_id: { type: string, format: uuid }
+        key_tag: { type: integer }
+        algorithm: { type: integer }
+        status: { type: string, enum: [pending, active, retiring] }
+        ds: { type: string, description: "DS (SHA-256), presentation form." }
+    FamilyDSView:
+      type: object
+      required: [view_id, view_name, state, signed, pending, active, retiring]
+      properties:
+        view_id: { type: string, format: uuid }
+        view_name:
+          { type: string, description: "'default' for the default view." }
+        state: { type: string, enum: [active, staged] }
+        signed: { type: boolean }
+        pending:
+          { type: array, items: { $ref: "#/components/schemas/FamilyDSEntry" } }
+        active:
+          { type: array, items: { $ref: "#/components/schemas/FamilyDSEntry" } }
+        retiring:
+          { type: array, items: { $ref: "#/components/schemas/FamilyDSEntry" } }
+    FamilyDS:
+      type: object
+      required:
+        [
+          family_id,
+          name,
+          algorithm,
+          views,
+          desired,
+          count,
+          count_with_retiring,
+          threshold,
+          warn,
+          warn_transition,
+        ]
+      properties:
+        family_id: { type: string, format: uuid }
+        name: { type: string }
+        algorithm:
+          {
+            type: integer,
+            description: "The family's one algorithm; 0 when no view is signed.",
+          }
+        views:
+          { type: array, items: { $ref: "#/components/schemas/FamilyDSView" } }
+        desired:
+          {
+            type: array,
+            items: { type: string },
+            description: "The DS union the parent should hold now (pending and active keys of every signed view).",
+          }
+        count: { type: integer }
+        count_with_retiring:
+          {
+            type: integer,
+            description: "count plus the DS of retiring keys the parent still holds during a rollover.",
+          }
+        threshold: { type: integer }
+        warn: { type: boolean, description: "count exceeds threshold." }
+        warn_transition:
+          {
+            type: boolean,
+            description: "count_with_retiring exceeds threshold.",
+          }
+    DnssecTrustCell:
+      type: object
+      required:
+        [
+          parent_family_id,
+          child_family_id,
+          parent_name,
+          child_name,
+          parent_view_id,
+          child_view_id,
+          parent_view,
+          child_view,
+          class,
+          reason,
+          example_cidrs,
+          cidr_count,
+        ]
+      properties:
+        parent_family_id: { type: string, format: uuid }
+        child_family_id: { type: string, format: uuid }
+        parent_name: { type: string }
+        child_name: { type: string }
+        parent_view_id: { type: string, format: uuid }
+        child_view_id: { type: string, format: uuid }
+        parent_view:
+          { type: string, description: "'default' or the view name." }
+        child_view: { type: string, description: "'default' or the view name." }
+        class:
+          {
+            type: string,
+            enum: [ok, missing_ds, bogus, insecure_consistent, unknown],
+          }
+        reason: { type: string }
+        example_cidrs:
+          {
+            type: array,
+            items: { type: string },
+            description: "At most eight prefixes of the cell.",
+          }
+        cidr_count: { type: integer }
+    DnssecParentTrust:
+      type: object
+      required: [kind, acknowledged, ack_revision]
+      properties:
+        kind: { type: string, enum: [hosted, external, none] }
+        zone_id:
+          {
+            type: [string, "null"],
+            format: uuid,
+            description: "The hosted parent's default zone.",
+          }
+        name:
+          { type: [string, "null"], description: "The hosted parent's name." }
+        acknowledged: { type: boolean }
+        acknowledged_by: { type: [string, "null"] }
+        acknowledged_at: { type: [string, "null"], format: date-time }
+        ack_revision:
+          {
+            type: integer,
+            format: int64,
+            description: "Default-zone revision the operator saw.",
+          }
+    DnssecTrust:
+      type: object
+      required: [family_id, name, parent, mixed, status, cells, blocking]
+      properties:
+        family_id: { type: string, format: uuid }
+        name: { type: string }
+        parent: { $ref: "#/components/schemas/DnssecParentTrust" }
+        mixed:
+          {
+            type: boolean,
+            description: "Active primary views differ in being signed.",
+          }
+        status:
+          {
+            type: string,
+            enum:
+              [
+                consistent,
+                inconsistent,
+                unknown_until_acknowledged,
+                acknowledged,
+                not_required,
+              ],
+          }
+        cells:
+          {
+            type: array,
+            items: { $ref: "#/components/schemas/DnssecTrustCell" },
+          }
+        blocking:
+          {
+            type: array,
+            items: { $ref: "#/components/schemas/DnssecTrustCell" },
+            description: "The cells a change must not create.",
+          }
     ZoneCreate:
       type: object
       required: [name, kind]
@@ -4194,6 +4644,30 @@ paths:
               },
           }
         - {
+            name: zone_id,
+            in: query,
+            description: "Only authoritative queries answered by these zone (view) IDs.",
+            style: form,
+            explode: true,
+            schema: { type: array, maxItems: 32, items: { type: string } },
+          }
+        - {
+            name: family_id,
+            in: query,
+            description: "Only authoritative queries answered by views of these zone families (the default zone's ID).",
+            style: form,
+            explode: true,
+            schema: { type: array, maxItems: 32, items: { type: string } },
+          }
+        - {
+            name: view,
+            in: query,
+            description: "Only authoritative queries answered by these views; 'default' is the default view.",
+            style: form,
+            explode: true,
+            schema: { type: array, maxItems: 32, items: { type: string } },
+          }
+        - {
             name: engine_id,
             in: query,
             style: form,
@@ -4920,10 +5394,293 @@ paths:
       tags: [zones]
       parameters:
         - $ref: "#/components/parameters/Revision"
+        - name: cascade
+          in: query
+          required: false
+          description: Delete a default zone together with all its named views, audited as one change. Without it a default with views is refused with 409 family_has_views.
+          schema: { type: boolean, default: false }
       responses:
         "204": { description: Deleted. }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /zones/{zoneId}/views:
+    parameters:
+      - {
+          name: zoneId,
+          in: path,
+          required: true,
+          schema: { type: string, format: uuid },
+        }
+    get:
+      operationId: listZoneViews
+      tags: [zones]
+      description: The default view and the named views of a default zone.
+      responses:
+        "200":
+          description: The views.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ZoneViewList" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createZoneView
+      tags: [zones]
+      description: Creates a staged named view. Its clients keep getting the default until it is activated.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ZoneViewCreate" }
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ZoneView" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: Conflict. A stale revision, or a split-DNS rule such as duplicate_prefix, too_many_views, view_not_ready or split_dns_incompatible (with blockers).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ViewConflictError" }
+        "422": { $ref: "#/components/responses/Error" }
+  /zones/{zoneId}/views/preview:
+    parameters:
+      - {
+          name: zoneId,
+          in: path,
+          required: true,
+          schema: { type: string, format: uuid },
+        }
+    post:
+      operationId: previewZoneView
+      tags: [zones]
+      description: Read-only. Reports which view serves a client address and whether the selected view's query ACL admits it. No DNS request is made.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ZoneViewPreviewRequest" }
+      responses:
+        "200":
+          description: The selection.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ZoneViewPreview" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /zones/{zoneId}/views/{viewId}:
+    parameters:
+      - {
+          name: zoneId,
+          in: path,
+          required: true,
+          schema: { type: string, format: uuid },
+        }
+      - {
+          name: viewId,
+          in: path,
+          required: true,
+          schema: { type: string, format: uuid },
+        }
+    get:
+      operationId: getZoneView
+      tags: [zones]
+      responses:
+        "200":
+          description: The view.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ZoneView" }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: updateZoneView
+      tags: [zones]
+      description: Renames a named view or replaces its client prefixes, at its revision.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ZoneViewUpdate" }
+      responses:
+        "200":
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ZoneView" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: Conflict. A stale revision, or a split-DNS rule such as duplicate_prefix, too_many_views, view_not_ready or split_dns_incompatible (with blockers).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ViewConflictError" }
+    delete:
+      operationId: deleteZoneView
+      tags: [zones]
+      description: Deletes a named view. Its clients are served by the next matching view or the default.
+      parameters:
+        - $ref: "#/components/parameters/Revision"
+      responses:
+        "204": { description: Deleted. }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: Conflict. A stale revision, or a split-DNS rule such as duplicate_prefix, too_many_views, view_not_ready or split_dns_incompatible (with blockers).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ViewConflictError" }
+  /zones/{zoneId}/views/{viewId}/activate:
+    parameters:
+      - {
+          name: zoneId,
+          in: path,
+          required: true,
+          schema: { type: string, format: uuid },
+        }
+      - {
+          name: viewId,
+          in: path,
+          required: true,
+          schema: { type: string, format: uuid },
+        }
+    post:
+      operationId: activateZoneView
+      tags: [zones]
+      description: Moves a staged view to active. Refused with split_dns_incompatible while an engine or management instance lacks split-DNS support.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ZoneRevisionBody" }
+      responses:
+        "200":
+          description: Activated.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ZoneView" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: Conflict. A stale revision, or a split-DNS rule such as duplicate_prefix, too_many_views, view_not_ready or split_dns_incompatible (with blockers). A DNSSEC trust refusal (dnssec_trust, with cells, or dnssec_external_parent_unacknowledged) has the DnssecConflictError body of updateZoneDnssec.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - { $ref: "#/components/schemas/ViewConflictError" }
+                  - { $ref: "#/components/schemas/DnssecConflictError" }
+  /zones/{zoneId}/views/{viewId}/transfer-keys/{keyId}:
+    parameters:
+      - {
+          name: zoneId,
+          in: path,
+          required: true,
+          schema: { type: string, format: uuid },
+        }
+      - {
+          name: viewId,
+          in: path,
+          required: true,
+          schema: { type: string, format: uuid },
+        }
+      - {
+          name: keyId,
+          in: path,
+          required: true,
+          schema: { type: string, format: uuid },
+        }
+    put:
+      operationId: bindZoneTransferKey
+      tags: [zones]
+      description: Binds a TSIG key to a view (a named view or the default) for AXFR/IXFR. A key binds to at most one view of a family.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ZoneRevisionBody" }
+      responses:
+        "200":
+          description: Bound (idempotent).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ZoneView" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: Conflict. A stale revision, or a split-DNS rule such as duplicate_prefix, too_many_views, view_not_ready or split_dns_incompatible (with blockers).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ViewConflictError" }
+    delete:
+      operationId: unbindZoneTransferKey
+      tags: [zones]
+      parameters:
+        - $ref: "#/components/parameters/Revision"
+      responses:
+        "200":
+          description: Unbound (idempotent).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ZoneView" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: Conflict. A stale revision, or a split-DNS rule such as duplicate_prefix, too_many_views, view_not_ready or split_dns_incompatible (with blockers).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ViewConflictError" }
+  /zones/{zoneId}/transfer-bindings:
+    parameters:
+      - {
+          name: zoneId,
+          in: path,
+          required: true,
+          schema: { type: string, format: uuid },
+        }
+    get:
+      operationId: listZoneTransferKeys
+      tags: [zones]
+      description: The TSIG key bindings of every view of the family.
+      responses:
+        "200":
+          description: The bindings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ZoneTransferBindingList" }
+        "404": { $ref: "#/components/responses/Error" }
+  /zones/{zoneId}/engine-group:
+    parameters:
+      - {
+          name: zoneId,
+          in: path,
+          required: true,
+          schema: { type: string, format: uuid },
+        }
+    put:
+      operationId: setZoneEngineGroup
+      tags: [zones]
+      description: Moves the whole family (default and every view) to one engine group, at the default's revision.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ZoneEngineGroupUpdate" }
+      responses:
+        "200":
+          description: Moved. The family's views.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ZoneViewList" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: Conflict. A stale revision, or a split-DNS rule such as duplicate_prefix, too_many_views, view_not_ready or split_dns_incompatible (with blockers).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ViewConflictError" }
+        "422": { $ref: "#/components/responses/Error" }
   /zones/{zoneId}/refresh:
     parameters:
       - {
@@ -5081,6 +5838,7 @@ paths:
           name: zoneId,
           in: path,
           required: true,
+          description: "ID of a concrete view; the default view's ID is the default zone's ID. Keys, DS and rollovers belong to that one view.",
           schema: { type: string, format: uuid },
         }
     get:
@@ -5110,7 +5868,11 @@ paths:
               schema: { $ref: "#/components/schemas/ZoneDnssec" }
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
-        "409": { $ref: "#/components/responses/Error" }
+        "409":
+          description: Conflict. A stale revision (conflict), dnssec_algorithm_mismatch (another signed view uses a different algorithm; conflicts names it), dnssec_trust (cells lists the bogus or missing-DS cells the change would create) or dnssec_external_parent_unacknowledged.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DnssecConflictError" }
         "422": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
   /zones/{zoneId}/dnssec/rollovers:
@@ -5119,6 +5881,7 @@ paths:
           name: zoneId,
           in: path,
           required: true,
+          description: "ID of a concrete view; the default view's ID is the default zone's ID. Keys, DS and rollovers belong to that one view.",
           schema: { type: string, format: uuid },
         }
     post:
@@ -5147,6 +5910,7 @@ paths:
           name: zoneId,
           in: path,
           required: true,
+          description: "ID of a concrete view; the default view's ID is the default zone's ID. Keys, DS and rollovers belong to that one view.",
           schema: { type: string, format: uuid },
         }
     post:
@@ -5167,6 +5931,79 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
+  /zones/{zoneId}/dnssec/family-ds:
+    parameters:
+      - {
+          name: zoneId,
+          in: path,
+          required: true,
+          description: "The default zone's ID (a view ID is refused with not_a_family).",
+          schema: { type: string, format: uuid },
+        }
+    get:
+      operationId: getZoneFamilyDs
+      tags: [zones]
+      description: The DS state of the whole family, what the parent should hold now (the union of every signed view's pending and active KSKs), per view pending/active/retiring entries and the warning counts.
+      responses:
+        "200":
+          description: The family DS summary.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FamilyDS" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /zones/{zoneId}/dnssec/trust:
+    parameters:
+      - {
+          name: zoneId,
+          in: path,
+          required: true,
+          description: "The default zone's ID (a view ID is refused with not_a_family).",
+          schema: { type: string, format: uuid },
+        }
+    get:
+      operationId: getZoneDnssecTrust
+      tags: [zones]
+      description: The parent trust report of the family. Kind and acknowledgement of the parent delegation, and the cells (parent view x child view) with their class, reason and example client networks.
+      responses:
+        "200":
+          description: The trust report.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DnssecTrust" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /zones/{zoneId}/dnssec/acknowledge-external-parent:
+    parameters:
+      - {
+          name: zoneId,
+          in: path,
+          required: true,
+          description: "The default zone's ID (a view ID is refused with not_a_family).",
+          schema: { type: string, format: uuid },
+        }
+    post:
+      operationId: acknowledgeZoneExternalParent
+      tags: [zones]
+      description: Records that the operator verified the delegation of the family's external parent for every resolver context, which lets signed and unsigned views coexist below it. Audited.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ZoneRevisionBody" }
+      responses:
+        "200":
+          description: Acknowledged; the updated trust report.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DnssecTrust" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: Conflict. A stale revision (conflict), or parent_hosted for a parent Nexora serves.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DnssecConflictError" }
   /tsig-keys:
     get:
       operationId: listTsigKeys

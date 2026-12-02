@@ -172,6 +172,16 @@ export const adminHelp: HelpArea = {
       topic: "observability",
       anchor: "query-log",
     },
+    "querylog-view": {
+      text: "Only queries answered by this view of a split zone. Type default for the default view, or the view's name. Queries not answered from a hosted zone have no view.",
+      topic: "zones",
+      anchor: "views",
+    },
+    "querylog-col-view": {
+      text: "The view of a split zone that answered or refused the query, with its configuration revision on hover. Empty for recursive answers; a zone without views reports default.",
+      topic: "zones",
+      anchor: "views",
+    },
     "querylog-qtype": {
       text: "The record type asked for. Several values match any of them; none matches every type.",
       topic: "observability",

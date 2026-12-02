@@ -74,10 +74,11 @@ func (k *TSIGKeys) Load(ctx context.Context) (*controlv1.KeyMaterial, string, er
 }
 
 // ZoneKeyNames returns the names of the keys some zone of any engine group uses (transfer, NOTIFY
-// target, update or primary key).
+// target, update or primary key, or a per-view transfer binding that selects a split-DNS view).
 func (k *TSIGKeys) ZoneKeyNames(ctx context.Context) (map[string]bool, error) {
 	rows, err := k.st.Pool.Query(ctx, `SELECT k.name FROM tsig_keys k WHERE EXISTS (SELECT 1 FROM zones z
 		WHERE z.transfer_tsig_key_id = k.id OR k.id = ANY(z.update_tsig_key_ids)
+		OR EXISTS (SELECT 1 FROM zone_view_transfer_bindings b WHERE b.view_id = z.id AND b.tsig_key_id = k.id)
 		OR EXISTS (SELECT 1 FROM jsonb_array_elements(z.notify_targets || z.primaries) e WHERE e->>'tsig_key_id' = k.id::text))`)
 	if err != nil {
 		return nil, store.MapError(err)

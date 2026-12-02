@@ -516,6 +516,14 @@ One budget, `RecursionConfig.cache_max_bytes` (0 = 64 MiB, else 4 MiB..16 GiB), 
   `zonemd_error` (901), `ServerMessage.odoh_keys` (900). `OdohKeys` travel only on `Connect`, are
   held in engine memory and are never part of `ConfigSnapshot`, `config_versions` or `state_dir`.
   An engine treats `ZONEMD_VERIFY_UNSPECIFIED` as off.
+- Split DNS (per-client-network zone views): fields added to existing messages use 1400-1499 and
+  migrations use 01400-01499. `Hello.capabilities` (1400, value `split_dns.v1`),
+  `ConfigSnapshot.required_capabilities` (1400, set only when a split family exists),
+  `AuthZone.zone_id` (1400), `family_id` (1401), `view_name` (1402), `match_cidrs` (1403),
+  `config_revision` (1404), `transfer_bind_keys` (1405), `state` (1406, new enum `AuthViewState`),
+  `NotifyReceived.zone_id` (1400), `tsig_key` (1401), `config_revision` (1402),
+  `UpdateRequest.zone_id` (1400), `config_revision` (1401). Management always sets `zone_id`; old
+  engines ignore it and reject the duplicate origins of a split snapshot, so they fail closed.
 
 ## Management plane
 
@@ -847,6 +855,87 @@ The build is embedded into `nexora-mgmt`.
   `deploy/deploytest`.
 - CLI: `nexora-mgmt engine-group create`, `nexora-mgmt join-token create`,
   `nexora-mgmt ca init --if-missing`.
+
+## Split DNS (views)
+
+Sources: `mgmt/internal/zone/views.go`, `errors.go`, `validate.go`, `viewmatch.go`, `engine/src/authoritative/viewmatch.rs`, `set.rs`, `answer.rs`, `control.rs`, `snapshot.rs`, `mgmt/internal/control/capabilities.go`, `mgmt/internal/dnssec/family.go` and `trust.go`.
+
+### View model
+
+- A **family** is one origin. It has exactly one **default** zone row (`zones.view_of IS NULL`) and zero or more **named views** (`zones.view_of` = the default's ID).
+- A family holds at most **32 views including the default** (31 named). A named view holds at most **128 client CIDRs**.
+- Each view is a concrete `zones` row with its own records, SOA, serial, image, journal, DNSSEC keys and signatures, transfer and NOTIFY settings, and UPDATE grants. Nothing is inherited between views. Management keys all mutable state by the concrete ID (`zones.id`).
+- Labels are 1 to 63 lowercase letters, digits or hyphens. `default` is reserved and cannot be a view label.
+- A CIDR belongs to at most one named view per family. Overlapping but unequal prefixes are allowed; the longest match wins. IPv4-mapped IPv6 prefixes (`::ffff:0:0/96` and below) are rejected with `mapped_v6_cidr`.
+- A new named view is **staged**. It is not in the family matcher, so its future clients still get the default. It becomes **active** in one transaction that also publishes its matcher.
+
+### Selection
+
+1. The engine finds the family with the longest suffix of the query name (`AuthSet::find_for_query`). A DS query at a child apex is answered by the parent family, as before.
+2. Within that family, the client source address selects the active named view with the longest matching prefix, else the default.
+3. An IPv4-mapped IPv6 source is looked up as IPv4. The matcher is a sorted range table built off the query path, so a lookup is at most about 13 comparisons with no allocation and no lock.
+4. The selected view's `allow_query` ACL is checked before any answer. A refusal returns REFUSED and never tries another view or recursion.
+5. The client is the transport peer. For DoT and DoH behind a trusted PROXY v2 source, it is the resolved client. The engine does not use `X-Forwarded-For` or EDNS Client Subnet. A recursive resolver, NAT or proxy hides the original client.
+6. A CNAME or DNAME hop into another hosted family reselects a view in that family with the same client, and applies that view's `allow_query` (answer.rs `Limits`).
+
+### Snapshot and protocol
+
+- `AuthZone` carries `zone_id` (1400), `family_id` (1401), `view_name` (1402), `match_cidrs` (1403), `config_revision` (1404), `transfer_bind_keys` (1405) and `state` (1406). `state` is `AUTH_VIEW_STATE_UNSPECIFIED` (treated as active), `ACTIVE` or `UNAVAILABLE`.
+- `Hello.capabilities` (1400) and `ConfigSnapshot.required_capabilities` (1400) carry the capability gate. `NotifyReceived` uses 1400 to 1402 and `UpdateRequest` uses 1400 to 1401.
+- Migrations are `01400_zone_views.sql`, `01401_fleet_capabilities.sql`, `01402_zone_view_bindings.sql` and `01403_dnssec_family.sql`. The proto range is 1400 to 1499 and the migration range is 01400 to 01499. Both are reserved for split DNS. The `01400` Down migration refuses while named views exist rather than deleting them.
+- Legacy messages without IDs are accepted only for single-view families. A name-only UPDATE or NOTIFY for a family with named views is refused.
+
+### Capability gate (`split_dns.v1`)
+
+- Engines advertise `split_dns.v1` in Hello. The engine rejects a whole snapshot whose `required_capabilities` it does not know.
+- Management refuses to activate a named view, or any change that makes a family split, with `409 split_dns_incompatible`. The gate lists every non-deleted, non-revoked engine in the family's group (every group when the family has none) and every management instance with a heartbeat in the last 15 seconds that lacks the capability. An engine that has never reported capabilities counts as lacking.
+- The delivery hub withholds a snapshot from any subscriber that lacks a required capability.
+- An old engine that does receive a split snapshot sees two zones with one name and rejects the snapshot. It fails closed and never serves private records as the default.
+
+### Serving failures
+
+- An `UNAVAILABLE` view (no image) or an expired secondary view answers **SERVFAIL** for the clients it selects. It never falls back to the default or to recursion. Healthy sibling views keep serving.
+- Each such SERVFAIL increments `nexora_auth_view_select_failures` (exposed with the `_total` suffix added by the Prometheus client library).
+- Required DNSSEC signatures that are no longer valid also SERVFAIL, as specified in the design. Expired signatures are not stripped to produce an unsigned answer.
+
+### Caches
+
+- Authoritative answers are returned before the answer cache, in-flight coalescing and filter decision cache are consulted. They never enter those caches, so those keys need no view identity. A regression test covers this.
+- Recursion that chases a CNAME into a hosted split family is not cached, and the in-family tail is answered through the authoritative stage with the client's source (owner decision Q6).
+
+### Transfers and NOTIFY
+
+- **AXFR and IXFR.** The TSIG signature is verified first. If the verified key is bound to a view of this family (`zone_view_transfer_bindings`, unique per family and key), that view is selected. Otherwise the view is selected by source. The selected view's transfer ACL and key requirement then apply, with no retry on another view and no unsigned fallback. The same rule applies to a TSIG-signed SOA query at the family apex. Ordinary queries, UPDATE and NOTIFY never use the binding.
+- A split family requires explicit transfer peer CIDRs and a TSIG key on every served view, and a TSIG key on every upstream of a secondary view. A key cannot be both a transfer key bound to one view and an UPDATE key of another view.
+- **Outgoing NOTIFY.** One NOTIFY per changed view, sent to that view's targets with that view's keys. Two views of one family that notify the same address with the same key are refused (`notify_ambiguous`).
+- **Incoming NOTIFY.** The TSIG is verified. Candidate secondary views are those whose upstreams match the observed (IP, key) exactly. Exactly one candidate refreshes; zero or several are refused and wake nothing. Query CIDRs are never used. Management rechecks the row kind, family membership, binding revision and endpoint before scheduling. Only that view is refreshed.
+- **Upstream source binding.** A secondary view's endpoint may carry `local_address`, which binds the transfer's source address. It needs a NAT acknowledgement (`nat_ack_required`) because management pods are usually SNATed. An (upstream, key, source) tuple cannot be used by two views of one family (`upstream_ambiguous`).
+- Each view owns its serial, image, journal, expiry and refresh state. Equal serials in different views never share deltas. A refresh is pinned to the view's binding revision and kind, so a stale completion is rejected.
+
+### Dynamic UPDATE
+
+- The request carries the immutable `zone_id` of the view chosen by source selection. Management loads that row and rechecks family membership, origin, configuration revision and source policy in the same fenced transaction.
+- A secondary view refuses UPDATE even when a primary sibling permits it. The request is refused, not rerouted.
+
+### DNSSEC per view
+
+- Every signed view owns its KSK, ZSK, NSEC or NSEC3 chain, signature cache and rollover state. Key tags are never identity.
+- All signed views of one family use one DNSSEC algorithm (`dnssec_algorithm_mismatch`, owner decision Q1).
+- CDS and CDNSKEY: while any signed view has a DS pending at the parent, every signed view publishes the union of the family's public KSKs (Q2). The DS union is the pending and active KSKs of every signed view.
+- `FamilyDS` reports the desired union, per-view pending, active and retiring entries, and the counts. `warn` is set when the union exceeds 8 DS records (`FamilyDSWarnThreshold`). `warn_transition` is set when retiring keys are included and the count still exceeds 8.
+- **Parent trust.** For a hosted parent, the trust report classifies every (parent view, child view) pair over the client address space as `consistent`, `missing_ds`, `bogus` or `insecure_consistent`. Activation and changes are refused (`dnssec_trust`) when they create a bogus or missing cell. For an external parent, the status is `unknown_until_acknowledged` until an operator acknowledges it (`acknowledgeExternalParent`). A mixed signed and unsigned family needs that acknowledgement (`dnssec_external_parent_unacknowledged`) or a hosted parent that is proven insecure for those networks.
+- A signed secondary keeps the transferred DNSKEY, RRSIG and denial records as they are and never re-signs them. It has no local signing keys.
+
+### Memory budgets
+
+- Management: `NEXORA_AUTH_MEMORY_BUDGET_BYTES` (default 2 GiB per engine group; 0 means unlimited). It sums stored images, journals and view matchers for the group. Over budget, publication is refused atomically (`ErrAuthMemoryBudget`).
+- Engine: `NEXORA_ENGINE_AUTH_MAX_BYTES` (default 4 GiB) is a second check on the decoded heap of hosted zones. It is looser than management because decoded trees exceed raw image sizes.
+
+### Query-log attribution (U10)
+
+- OTLP attributes: `nexora.zone.id`, `nexora.zone.family_id`, `nexora.zone.view` (`default` for the default view) and `nexora.zone.config_revision`.
+- ClickHouse columns: `ZoneID`, `ZoneFamilyID`, `ViewName` and `ConfigRevision`. Loki metadata: `nexora_zone_id`, `nexora_zone_family_id`, `nexora_zone_view`, `nexora_zone_config_revision`. Query-log API filters: `zone_id`, `family_id` and `view`.
+- Rows written before this change have no attribution and decode as unattributed.
 
 ## Platform (M9)
 

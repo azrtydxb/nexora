@@ -778,7 +778,7 @@ func TestLifecycleMigrationBackfillPreservesBaseline(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	const oldState = `select jsonb_build_object('groups',(select jsonb_agg(to_jsonb(g)-'lifecycle' order by id) from failover_groups g),'engines',(select jsonb_agg(to_jsonb(e) order by id) from engines e),'members',(select jsonb_agg(to_jsonb(m) order by engine_id) from failover_members m))::text`
+	const oldState = `select jsonb_build_object('groups',(select jsonb_agg(to_jsonb(g)-'lifecycle' order by id) from failover_groups g),'engines',(select jsonb_agg(to_jsonb(e) - 'capabilities' order by id) from engines e),'members',(select jsonb_agg(to_jsonb(m) order by engine_id) from failover_members m))::text`
 	var before, after string
 	if err := st.Pool.QueryRow(ctx, oldState).Scan(&before); err != nil {
 		t.Fatal(err)

@@ -17,6 +17,7 @@ func fullTopPredicates(tb testing.TB, topper querylog.Topper, ref *querylog.Buil
 		"result": {Filters: []string{"blocked", "allowed"}}, "rcode": {RCodes: []string{"NXDOMAIN"}}, "cache": {Caches: []string{"hit"}},
 		"category": {Categories: []string{"gambling"}}, "source": {Sources: []string{"category", "allowlist"}},
 		"list": {ListIDs: []string{"l-custom"}}, "group": {PolicyGroups: []string{"g1"}}, "global": {PolicyGroups: []string{"global"}}, "engine": {EngineIDs: []string{"e2"}},
+		"view": {ViewNames: []string{"internal"}}, "zone": {ZoneIDs: []string{"z-int", "z-def"}}, "family": {FamilyIDs: []string{"f1"}},
 		"combined":           {Client: "10.0.0.2", QTypes: []string{"A"}, RCodes: []string{"NXDOMAIN"}, Caches: []string{"hit"}, EngineIDs: []string{"e1"}, PolicyGroups: []string{"global"}},
 		"empty-intersection": {Client: "10.0.0.2", EngineIDs: []string{"e2"}},
 	}

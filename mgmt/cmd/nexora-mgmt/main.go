@@ -338,7 +338,7 @@ func serve(ctx context.Context, stdout io.Writer) error {
 	}
 	instanceID := control.NewInstanceID()
 	go control.RunInstanceHeartbeat(ctx, st, instanceID)
-	build := snapshot.BuildConfig{QueryLogToManagement: queryLogToManagement(cfg), DefaultOTLPEndpoint: cfg.OTLPEndpoint}
+	build := snapshot.BuildConfig{QueryLogToManagement: queryLogToManagement(cfg), DefaultOTLPEndpoint: cfg.OTLPEndpoint, AuthMemoryBudget: cfg.AuthMemoryBudget}
 	if _, err := snapshot.EnsureInitial(ctx, st, build); err != nil {
 		return err
 	}
@@ -383,6 +383,8 @@ func serve(ctx context.Context, stdout io.Writer) error {
 	zones := &zone.Service{Store: st, Build: build, Signer: &dnssec.Store{Box: box}, Now: time.Now}
 	catalogZones := &catzone.Service{Store: st, Zones: zones, Build: build}
 	zones.CatalogChanged = catalogZones.Regenerate
+	zones.SplitDNSGate = splitDNSGate
+	zones.ActivationTrust = activationTrust
 	zoneDNSSEC := &dnssec.Service{Store: st, Box: box, Zones: zones}
 	go func() { _ = (&dnssec.Maintainer{Store: st, Service: zoneDNSSEC, Tick: 5 * time.Second}).Run(ctx) }()
 	tsigKeys := &tsigkey.Service{Store: st, Build: build, Box: box}
@@ -463,7 +465,8 @@ func serve(ctx context.Context, stdout io.Writer) error {
 		return stats.RecordM3WithQuerier(ctx, tx, engineID, s)
 	}
 	controlServer.OnNotify = func(ctx context.Context, tx pgx.Tx, _ string, ev *controlv1.NotifyReceived) error {
-		return scheduler.NotifyTx(ctx, tx, ev.Zone, ev.Source)
+		return scheduler.NotifyEventTx(ctx, tx, xfrin.Notification{Zone: ev.Zone, Source: ev.Source,
+			ZoneID: ev.ZoneId, TSIGKey: ev.TsigKey, ConfigRevision: ev.ConfigRevision})
 	}
 	controlServer.OnUpdate = (&dynupdate.Applier{Zones: zones, TSIG: tsigKeys, Now: time.Now, TSIGCheck: true}).ApplyFenced
 	controlServer.SetLogBroker(logs)
@@ -528,3 +531,33 @@ func buildQueryLog(cfg config.Config) (backend querylog.Backend, builtin *queryl
 
 // queryLogToManagement reports whether engines send their query logs to the management plane.
 func queryLogToManagement(cfg config.Config) bool { return cfg.QueryLogBackend == "builtin" }
+
+// splitDNSGate adapts control.SplitDNSCompatible to the zone service's capability gate.
+func splitDNSGate(ctx context.Context, tx pgx.Tx, engineGroupID *uuid.UUID) ([]zone.Blocker, error) {
+	bs, err := control.SplitDNSCompatible(ctx, tx, engineGroupID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]zone.Blocker, 0, len(bs))
+	for _, b := range bs {
+		out = append(out, zone.Blocker{Kind: b.Kind, ID: b.ID, Name: b.Name, Missing: b.Missing})
+	}
+	return out, nil
+}
+
+// activationTrust adapts dnssec.CheckActivationTrust to the zone service: a trust refusal
+// becomes a zone.ErrDNSSECTrust conflict (API 409 dnssec_trust) that unwraps to the original
+// error, so the API still finds the offending cells; any other failure stays an internal error.
+func activationTrust(ctx context.Context, tx pgx.Tx, viewID uuid.UUID) error {
+	return trustConflict(dnssec.CheckActivationTrust(ctx, tx, viewID))
+}
+
+// trustConflict is activationTrust's error mapping: a trust refusal becomes the conflict, other
+// errors (and nil) pass through.
+func trustConflict(err error) error {
+	var trust *dnssec.TrustError
+	if errors.As(err, &trust) || errors.Is(err, dnssec.ErrTrustCells) || errors.Is(err, dnssec.ErrMixedUnacknowledged) {
+		return &zone.ConflictError{Code: zone.ErrDNSSECTrust.Code, Message: err.Error(), Cause: err}
+	}
+	return err
+}

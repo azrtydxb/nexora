@@ -48,7 +48,9 @@ func TestQueryLogConformanceOpenSearch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	base := time.Now().UTC().Truncate(time.Millisecond).Add(-5 * time.Minute)
+	// A whole-second base makes From and To whole seconds, the case where an RFC3339 bound without a
+	// fraction made OpenSearch's lte match up to .999 and admit the record at To+1ms.
+	base := time.Now().UTC().Truncate(time.Second).Add(-5 * time.Minute)
 	querylogtest.Run(t, run, base, querylogtest.Harness{
 		Backend: backend,
 		Ingest: func(t testing.TB, _ string, req *collogspb.ExportLogsServiceRequest) {

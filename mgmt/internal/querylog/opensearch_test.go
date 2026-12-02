@@ -11,10 +11,44 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/piwi3910/nexora/mgmt/internal/config"
 	"github.com/piwi3910/nexora/mgmt/internal/querylog"
 )
+
+// A whole-second bound printed as "...:23Z" is widened by OpenSearch's lte to :23.999, admitting a
+// record one millisecond past To. Bounds must carry an explicit millisecond fraction.
+func TestOpenSearchRangeBoundsCarryMillisecondFraction(t *testing.T) {
+	var body string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		body = string(b)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(w, `{"hits":{"hits":[]}}`)
+	}))
+	defer srv.Close()
+	backend, err := querylog.NewOpenSearch(config.OpenSearchConfig{URL: srv.URL, Index: "nexora-querylog-*"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	from := time.Date(2026, 12, 2, 7, 7, 23, 0, time.UTC)
+	to := from.Add(time.Minute)
+	if _, err := backend.Search(context.Background(), querylog.Query{From: from, To: to, Limit: 5}); err != nil {
+		t.Fatal(err)
+	}
+	if want := `"@timestamp":{"gte":"2026-12-02T07:07:23.000Z","lte":"2026-12-02T07:08:23.000Z"}`; !strings.Contains(body, want) {
+		t.Fatalf("body lacks %s:\n%s", want, body)
+	}
+	// Sub-millisecond bounds round inward: gte up, lte down.
+	sub := 1500 * time.Microsecond
+	if _, err := backend.Search(context.Background(), querylog.Query{From: from.Add(sub), To: to.Add(sub), Limit: 5}); err != nil {
+		t.Fatal(err)
+	}
+	if want := `"gte":"2026-12-02T07:07:23.002Z","lte":"2026-12-02T07:08:23.001Z"`; !strings.Contains(body, want) {
+		t.Fatalf("body lacks %s:\n%s", want, body)
+	}
+}
 
 func TestOpenSearchQueriesAttributesAndReportsUnavailable(t *testing.T) {
 	var body string

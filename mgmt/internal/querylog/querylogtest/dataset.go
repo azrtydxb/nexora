@@ -94,6 +94,21 @@ func Dataset(run string, base time.Time) []EngineBatch {
 		{offsetUS: 12_000_000, engine: "e2", name: n("race"), set: map[string]string{
 			"nexora.upstream": "fx", "nexora.transport": "tcp",
 		}, ints: map[string]int64{"nexora.upstream_raced": 3, "nexora.duration_us": 1234}},
+		// Authoritative queries answered by a zone view. The default view is "default"; the legacy
+		// records above carry no view attributes at all.
+		{offsetUS: 12_500_000, engine: "e1", name: n("view-int"), set: map[string]string{
+			"client.address": "10.0.3.1", "nexora.cache": "auth", "nexora.zone.id": "z-int",
+			"nexora.zone.family_id": "f1", "nexora.zone.view": "internal",
+		}, ints: map[string]int64{"nexora.zone.config_revision": 3}},
+		{offsetUS: 12_600_000, engine: "e1", name: n("view-default"), set: map[string]string{
+			"client.address": "10.0.3.2", "nexora.cache": "auth", "nexora.zone.id": "z-def",
+			"nexora.zone.family_id": "f1", "nexora.zone.view": "default",
+		}, ints: map[string]int64{"nexora.zone.config_revision": 3}},
+		{offsetUS: 12_700_000, engine: "e2", name: n("view-other"), set: map[string]string{
+			"client.address": "10.0.3.3", "nexora.cache": "auth", "dns.response.code": "REFUSED",
+			"nexora.zone.id": "z-oth", "nexora.zone.family_id": "f2", "nexora.zone.view": "internal",
+			"nexora.acl.refused": "authoritative",
+		}, ints: map[string]int64{"nexora.zone.config_revision": 1}},
 		{offsetUS: 13_000_000, engine: "e1", name: n("tie"), set: map[string]string{"client.address": "10.0.0.11"}},
 		{offsetUS: 13_000_000, engine: "e1", name: n("tie"), set: map[string]string{"client.address": "10.0.0.12"}},
 		{offsetUS: 13_000_000, engine: "e2", name: n("tie"), set: map[string]string{"client.address": "10.0.0.13"}},
@@ -158,13 +173,13 @@ func record(base time.Time, s spec) *logspb.LogRecord {
 		"client.address", "dns.question.type", "dns.response.code", "nexora.cache", "nexora.filter",
 		"nexora.filter.result", "nexora.policy.group", "nexora.upstream", "nexora.transport", "nexora.rpz",
 		"nexora.filter.list_id", "nexora.filter.category", "nexora.filter.source", "nexora.filter.rule",
-		"nexora.acl.refused", "nexora.rpz_zone",
+		"nexora.acl.refused", "nexora.rpz_zone", "nexora.zone.id", "nexora.zone.family_id", "nexora.zone.view",
 	} {
 		if v, ok := strs[k]; ok {
 			attrs = append(attrs, str(k, v))
 		}
 	}
-	for _, k := range []string{"nexora.duration_us", "nexora.upstream_raced"} {
+	for _, k := range []string{"nexora.duration_us", "nexora.upstream_raced", "nexora.zone.config_revision"} {
 		if v, ok := ints[k]; ok {
 			attrs = append(attrs, integer(k, v))
 		}

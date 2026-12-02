@@ -5,9 +5,10 @@
 
 use super::metrics::Signal;
 use super::querylog::{
-    ACL_RECURSION, DNSSEC_NAMES, FilterSource, NO_RULE, QueryRecord, ROUTE_NAMES, RPZ_NAMES,
-    name_at,
+    ACL_RECURSION, DEFAULT_VIEW_NAME, DNSSEC_NAMES, FilterSource, NO_RULE, QueryRecord,
+    ROUTE_NAMES, RPZ_NAMES, name_at,
 };
+use crate::authoritative::zone::ViewIdent;
 use crate::filter::index::ListMeta;
 use crate::runtime::{Runtime, TelemetrySettings};
 use crate::server::Shared;
@@ -136,6 +137,9 @@ pub fn log_record(
     if !rpz_zone_id.is_empty() {
         record.attributes.push(kv("nexora.rpz_zone", rpz_zone_id));
     }
+    if let Some(ident) = &r.auth_view {
+        push_view_attributes(&mut record.attributes, ident);
+    }
     if r.upstream_raced > 1 {
         record.attributes.push(KeyValue {
             key: "nexora.upstream_raced".into(),
@@ -146,6 +150,34 @@ pub fn log_record(
         });
     }
     record
+}
+
+/// The attribution of an authoritative query, under stable names: `nexora.zone.id` (not for a
+/// zone management gave no identifier), `nexora.zone.family_id` (only in a split family),
+/// `nexora.zone.view` (`default` for the default view) and `nexora.zone.config_revision`.
+/// Recursive and filtered queries carry none of them.
+fn push_view_attributes(attributes: &mut Vec<KeyValue>, ident: &ViewIdent) {
+    if !ident.is_legacy() {
+        attributes.push(kv("nexora.zone.id", &*ident.zone_id));
+    }
+    if !ident.family_id.is_empty() {
+        attributes.push(kv("nexora.zone.family_id", &*ident.family_id));
+    }
+    let view = if ident.view_name.is_empty() {
+        DEFAULT_VIEW_NAME
+    } else {
+        &*ident.view_name
+    };
+    attributes.push(kv("nexora.zone.view", view));
+    attributes.push(KeyValue {
+        key: "nexora.zone.config_revision".into(),
+        value: Some(AnyValue {
+            value: Some(any_value::Value::IntValue(
+                i64::try_from(ident.config_revision).unwrap_or(i64::MAX),
+            )),
+        }),
+        ..Default::default()
+    });
 }
 
 /// SERVFAIL always; otherwise slower than a non-zero threshold, or every
@@ -185,6 +217,9 @@ pub fn spans_for(r: &QueryRecord, trace_id: [u8; 16], upstream_name: &str) -> Ve
         kv("dns.question.type", qtype_name(r.qtype)),
         kv("dns.response.code", rcode_name(r.rcode)),
     ];
+    if let Some(ident) = &r.auth_view {
+        push_view_attributes(&mut root.attributes, ident);
+    }
     if r.rcode == wire::RCODE_SERVFAIL {
         root.status = Some(Status {
             code: status::StatusCode::Error as i32,
@@ -671,6 +706,7 @@ mod tests {
             rpz_zone: crate::telemetry::querylog::NO_RPZ_ZONE,
             acl_refused: 0,
             upstream_raced: 1,
+            auth_view: None,
         }
     }
 

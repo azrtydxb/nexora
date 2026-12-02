@@ -45,7 +45,11 @@ func (s *Store) Sign(ctx context.Context, tx pgx.Tx, z *zone.Zone, rrs []dns.RR,
 	if err != nil {
 		return nil, err
 	}
-	out, err := Sign(Input{Origin: z.Name, Records: rrs, Keys: keys, NSEC3: nsecMode == "nsec3", Cache: cache, Now: now})
+	extra, err := familyCDS(ctx, tx, z)
+	if err != nil {
+		return nil, err
+	}
+	out, err := Sign(Input{Origin: z.Name, Records: rrs, Keys: keys, NSEC3: nsecMode == "nsec3", Cache: cache, Now: now, ExtraCDS: extra})
 	if err != nil {
 		return nil, err
 	}

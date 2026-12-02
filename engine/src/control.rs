@@ -33,6 +33,29 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const ENROLL_TIMEOUT: Duration = Duration::from_secs(10);
 const STATS_INTERVAL: Duration = Duration::from_secs(10);
 const ENGINE_VERSION: &str = crate::VERSION;
+
+/// Capabilities this engine advertises in Hello. A snapshot whose `required_capabilities` names
+/// anything else is rejected whole, so a binary that predates a feature never serves a
+/// configuration it cannot interpret (management also withholds such snapshots).
+pub const SUPPORTED_CAPABILITIES: &[&str] = &["split_dns.v1"];
+
+/// Err(reason) when `snap` requires a capability this engine does not support.
+pub fn check_required_capabilities(snap: &ConfigSnapshot) -> Result<(), String> {
+    let unknown: Vec<&str> = snap
+        .required_capabilities
+        .iter()
+        .map(String::as_str)
+        .filter(|c| !SUPPORTED_CAPABILITIES.contains(c))
+        .collect();
+    if unknown.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "snapshot requires unsupported capabilities: {}",
+            unknown.join(", ")
+        ))
+    }
+}
 /// A certificate request younger than this is not repeated.
 const PENDING_CSR_TTL: Duration = Duration::from_secs(30);
 
@@ -699,6 +722,10 @@ async fn session(
         applied_version: shared.runtime.load().version,
         engine_version: ENGINE_VERSION.to_owned(),
         tls_fingerprint_sha256: cert_store.fingerprint().unwrap_or_default(),
+        capabilities: SUPPORTED_CAPABILITIES
+            .iter()
+            .map(|c| (*c).to_owned())
+            .collect(),
     });
     if tx.send(EngineMessage { msg: Some(hello) }).await.is_err() {
         return stream_closed();
@@ -895,11 +922,15 @@ async fn apply_snapshot(
 ) -> EngineMessage {
     let version = snap.version;
     let blob_dir = state_dir.join("blobs");
-    let outcome = match fetch_blobs(&mut client, &snap, &blob_dir).await {
-        Err(e) => ApplyOutcome::Rejected {
-            version,
-            reason: e.to_string(),
-        },
+    let fetched = match check_required_capabilities(&snap) {
+        // Rejected before any blob is fetched; the running configuration is untouched.
+        Err(reason) => Err(reason),
+        Ok(()) => fetch_blobs(&mut client, &snap, &blob_dir)
+            .await
+            .map_err(|e| e.to_string()),
+    };
+    let outcome = match fetched {
+        Err(reason) => ApplyOutcome::Rejected { version, reason },
         Ok(()) => {
             let (shared, state_dir) = (shared.clone(), state_dir.to_owned());
             tokio::task::spawn_blocking(move || {

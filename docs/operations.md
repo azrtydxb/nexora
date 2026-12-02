@@ -91,40 +91,41 @@ flowchart LR
 `nexora-mgmt serve` reads only environment variables
 (`mgmt/internal/config/config.go`). File-based secrets are passed as paths.
 
-| Variable                                                                                     | Default                          | Notes                                                                                               |
-| -------------------------------------------------------------------------------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `NEXORA_DATABASE_URL`                                                                        | required                         | PostgreSQL connection URL                                                                           |
-| `NEXORA_CA_CERT_FILE`, `NEXORA_CA_KEY_FILE`                                                  | required                         | the engine CA (`nexora-mgmt ca init`)                                                               |
-| `NEXORA_HTTP_LISTEN`                                                                         | `:8080`                          |                                                                                                     |
-| `NEXORA_GRPC_LISTEN`                                                                         | `:9443`                          |                                                                                                     |
-| `NEXORA_GRPC_SERVER_NAMES`                                                                   | empty                            | comma-separated names and IPs for the gRPC server certificate; must include what engines dial       |
-| `NEXORA_PUBLIC_URL`                                                                          | empty                            | external GUI URL, used for OIDC redirects (`<url>/api/v1/auth/oidc/callback`)                       |
-| `NEXORA_SECURE_COOKIES`                                                                      | `true`                           | set `false` only for plain-HTTP test setups                                                         |
-| `NEXORA_QUERYLOG_BACKEND`                                                                    | `builtin`                        | `builtin`, `opensearch`, `clickhouse` or `loki`                                                     |
-| `NEXORA_QUERYLOG_BUILTIN_CAPACITY`                                                           | `200000`                         | records kept in memory per instance                                                                 |
-| `NEXORA_OPENSEARCH_URL`, `_INDEX`, `_USERNAME`, `_PASSWORD_FILE`                             | index `nexora-querylog-*`        | URL required with `opensearch`                                                                      |
-| `NEXORA_CLICKHOUSE_URL`                                                                      | empty                            | ClickHouse HTTP interface, e.g. `http://clickhouse:8123`; required with `clickhouse`                |
-| `NEXORA_CLICKHOUSE_DATABASE`                                                                 | `nexora`                         | database holding the query-log table                                                                |
-| `NEXORA_CLICKHOUSE_TABLE`                                                                    | `querylog`                       | query-log table; a plain identifier                                                                 |
-| `NEXORA_CLICKHOUSE_USERNAME`                                                                 | `default`                        | ClickHouse user; give it SELECT only                                                                |
-| `NEXORA_CLICKHOUSE_PASSWORD_FILE`                                                            | empty                            | file holding that user's password; empty sends none                                                 |
-| `NEXORA_LOKI_URL`                                                                            | empty                            | Loki base URL, e.g. `http://loki:3100`; required with `loki`                                        |
-| `NEXORA_LOKI_SELECTOR`                                                                       | `{service_name="nexora-engine"}` | LogQL stream selector of the engine records, in braces                                              |
-| `NEXORA_LOKI_TENANT`                                                                         | empty                            | sent as `X-Scope-OrgID`; empty sends no header                                                      |
-| `NEXORA_LOKI_USERNAME`                                                                       | empty                            | basic auth user; empty sends no credentials                                                         |
-| `NEXORA_LOKI_PASSWORD_FILE`                                                                  | empty                            | file holding the basic auth password                                                                |
-| `NEXORA_LOKI_LOOKBACK`                                                                       | `168h`                           | search and top list window when no start time is given, `1h` to `721h` (checked with every backend) |
-| `NEXORA_OTLP_ENDPOINT`                                                                       | empty                            | OTLP gRPC endpoint handed to engines when the resolver settings and engine group set none           |
-| `NEXORA_DNS_TLS_CERT_FILE`, `NEXORA_DNS_TLS_KEY_FILE`                                        | empty                            | DoT/DoH/DoQ certificate pushed to engines; both or neither                                          |
-| `NEXORA_DNS_TLS_RELOAD_INTERVAL`                                                             | `30s`                            | minimum `1s`                                                                                        |
-| `NEXORA_KEK_FILE`                                                                            | empty                            | base64 of 32 random bytes; see [Key storage](#key-storage)                                          |
-| `NEXORA_PKCS11_MODULE`, `_TOKEN_LABEL`, `_PIN_FILE`                                          | empty                            | all three or none                                                                                   |
-| `NEXORA_OIDC_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET_FILE`, `_ADMIN_GROUP`, `_OPERATOR_GROUP` | empty                            | client id and secret file required when the issuer is set                                           |
-| `NEXORA_ENGINE_CERT_TTL`                                                                     | `2160h` (90 days)                | lifetime of issued engine certificates, minimum `30s`                                               |
-| `NEXORA_ROLLOUT_TICK`                                                                        | `1s`                             | rollout controller tick, `100ms` to `1m`                                                            |
-| `NEXORA_CATALOG_MIRROR`                                                                      | empty                            | base URL serving every catalog source at `<base>/<source key>` (air-gapped, tests); adds none       |
-| `NEXORA_REPOSITORY_URL`                                                                      | empty                            | https URL of the source repository; the GUI links the build commit to `<url>/commit/<sha>`          |
-| `NEXORA_TRUSTED_PROXY_CIDRS`                                                                 | empty                            | reverse proxies whose `X-Forwarded-For` is believed when throttling failed logins                   |
+| Variable                                                                                     | Default                          | Notes                                                                                                                                                                                                   |
+| -------------------------------------------------------------------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NEXORA_DATABASE_URL`                                                                        | required                         | PostgreSQL connection URL                                                                                                                                                                               |
+| `NEXORA_CA_CERT_FILE`, `NEXORA_CA_KEY_FILE`                                                  | required                         | the engine CA (`nexora-mgmt ca init`)                                                                                                                                                                   |
+| `NEXORA_HTTP_LISTEN`                                                                         | `:8080`                          |                                                                                                                                                                                                         |
+| `NEXORA_GRPC_LISTEN`                                                                         | `:9443`                          |                                                                                                                                                                                                         |
+| `NEXORA_GRPC_SERVER_NAMES`                                                                   | empty                            | comma-separated names and IPs for the gRPC server certificate; must include what engines dial                                                                                                           |
+| `NEXORA_PUBLIC_URL`                                                                          | empty                            | external GUI URL, used for OIDC redirects (`<url>/api/v1/auth/oidc/callback`)                                                                                                                           |
+| `NEXORA_SECURE_COOKIES`                                                                      | `true`                           | set `false` only for plain-HTTP test setups                                                                                                                                                             |
+| `NEXORA_QUERYLOG_BACKEND`                                                                    | `builtin`                        | `builtin`, `opensearch`, `clickhouse` or `loki`                                                                                                                                                         |
+| `NEXORA_QUERYLOG_BUILTIN_CAPACITY`                                                           | `200000`                         | records kept in memory per instance                                                                                                                                                                     |
+| `NEXORA_OPENSEARCH_URL`, `_INDEX`, `_USERNAME`, `_PASSWORD_FILE`                             | index `nexora-querylog-*`        | URL required with `opensearch`                                                                                                                                                                          |
+| `NEXORA_CLICKHOUSE_URL`                                                                      | empty                            | ClickHouse HTTP interface, e.g. `http://clickhouse:8123`; required with `clickhouse`                                                                                                                    |
+| `NEXORA_CLICKHOUSE_DATABASE`                                                                 | `nexora`                         | database holding the query-log table                                                                                                                                                                    |
+| `NEXORA_CLICKHOUSE_TABLE`                                                                    | `querylog`                       | query-log table; a plain identifier                                                                                                                                                                     |
+| `NEXORA_CLICKHOUSE_USERNAME`                                                                 | `default`                        | ClickHouse user; give it SELECT only                                                                                                                                                                    |
+| `NEXORA_CLICKHOUSE_PASSWORD_FILE`                                                            | empty                            | file holding that user's password; empty sends none                                                                                                                                                     |
+| `NEXORA_LOKI_URL`                                                                            | empty                            | Loki base URL, e.g. `http://loki:3100`; required with `loki`                                                                                                                                            |
+| `NEXORA_LOKI_SELECTOR`                                                                       | `{service_name="nexora-engine"}` | LogQL stream selector of the engine records, in braces                                                                                                                                                  |
+| `NEXORA_LOKI_TENANT`                                                                         | empty                            | sent as `X-Scope-OrgID`; empty sends no header                                                                                                                                                          |
+| `NEXORA_LOKI_USERNAME`                                                                       | empty                            | basic auth user; empty sends no credentials                                                                                                                                                             |
+| `NEXORA_LOKI_PASSWORD_FILE`                                                                  | empty                            | file holding the basic auth password                                                                                                                                                                    |
+| `NEXORA_LOKI_LOOKBACK`                                                                       | `168h`                           | search and top list window when no start time is given, `1h` to `721h` (checked with every backend)                                                                                                     |
+| `NEXORA_OTLP_ENDPOINT`                                                                       | empty                            | OTLP gRPC endpoint handed to engines when the resolver settings and engine group set none                                                                                                               |
+| `NEXORA_DNS_TLS_CERT_FILE`, `NEXORA_DNS_TLS_KEY_FILE`                                        | empty                            | DoT/DoH/DoQ certificate pushed to engines; both or neither                                                                                                                                              |
+| `NEXORA_DNS_TLS_RELOAD_INTERVAL`                                                             | `30s`                            | minimum `1s`                                                                                                                                                                                            |
+| `NEXORA_KEK_FILE`                                                                            | empty                            | base64 of 32 random bytes; see [Key storage](#key-storage)                                                                                                                                              |
+| `NEXORA_PKCS11_MODULE`, `_TOKEN_LABEL`, `_PIN_FILE`                                          | empty                            | all three or none                                                                                                                                                                                       |
+| `NEXORA_OIDC_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET_FILE`, `_ADMIN_GROUP`, `_OPERATOR_GROUP` | empty                            | client id and secret file required when the issuer is set                                                                                                                                               |
+| `NEXORA_ENGINE_CERT_TTL`                                                                     | `2160h` (90 days)                | lifetime of issued engine certificates, minimum `30s`                                                                                                                                                   |
+| `NEXORA_ROLLOUT_TICK`                                                                        | `1s`                             | rollout controller tick, `100ms` to `1m`                                                                                                                                                                |
+| `NEXORA_CATALOG_MIRROR`                                                                      | empty                            | base URL serving every catalog source at `<base>/<source key>` (air-gapped, tests); adds none                                                                                                           |
+| `NEXORA_REPOSITORY_URL`                                                                      | empty                            | https URL of the source repository; the GUI links the build commit to `<url>/commit/<sha>`                                                                                                              |
+| `NEXORA_TRUSTED_PROXY_CIDRS`                                                                 | empty                            | reverse proxies whose `X-Forwarded-For` is believed when throttling failed logins                                                                                                                       |
+| `NEXORA_AUTH_MEMORY_BUDGET_BYTES`                                                            | `2147483648` (2 GiB)             | per engine group, once it serves a split-DNS zone family: most raw bytes of zone images, listed journals and view matchers; a change over it is refused and the previous snapshot kept; `0` = unlimited |
 
 Subcommands (`nexora-mgmt` with no arguments prints the usage):
 
@@ -2160,6 +2161,134 @@ from the dev pod against the live release. The admin password is in the secret `
 
 kw runs recursive mode (from the root servers) with DNSSEC validation, including
 validation of forwarded answers.
+
+## Split DNS (views)
+
+API paths are under `/api/v1`. Every mutation takes the `revision` of the row it changes.
+
+### Create, preview and activate a view
+
+1. **Create the default zone** as usual (`POST /zones`). Existing zones are already defaults and need no action.
+2. **Create a staged view** with `POST /zones/{default_id}/views`:
+
+   ```json
+   {
+     "name": "internal",
+     "cidrs": ["192.168.10.0/24", "10.20.0.0/16", "fd20::/48"],
+     "clone_default": true
+   }
+   ```
+
+   - `clone_default: true` copies the default's records once, with new record IDs. Signing keys, journals, transfer credentials and UPDATE grants are not copied. After that the view is independent.
+   - Without `clone_default`, a primary view needs `nameservers`. A secondary view (`kind: "secondary"`) needs `primaries` and is bootstrapped from its upstream. It cannot be cloned.
+
+3. **Preview** the source selection with `POST /zones/{default_id}/views/preview` and `{ "address": "192.168.10.50" }`. The response gives the selected view, the matched CIDR (`null` for the default) and the selected view's query ACL result. It does not simulate the rest of the resolution chain, and it sends no DNS request.
+4. **Check the view's records** with `/zones/{view_id}/records`. Edits to a view never change another view.
+5. **Activate** with `POST /zones/{default_id}/views/{view_id}/activate` and `{ "revision": N }`. Activation is refused with `409 view_not_ready` until a primary view has a built image or a secondary view has completed its first transfer. It is refused with `409 split_dns_incompatible` when the capability check fails, and with `409 dnssec_trust` when a DNSSEC trust cell would break.
+6. **Delete** a named view with `DELETE /zones/{default_id}/views/{view_id}?revision=N`. Its clients use the next matching view or the default from then on. A default zone with views is refused with `409 family_has_views` unless `DELETE /zones/{id}?cascade=true` is sent, which removes the whole family in one audited change.
+
+Views are not catalog members. A zone that belongs to a catalog, or is a catalog zone, cannot have views (`view_catalog`).
+
+Renaming or deleting the default is not possible through the view endpoints (`not_a_view`). Use the default's own endpoints.
+
+### Upgrade order
+
+1. Deploy a split-capable management build. Its migrations are additive and single-view behaviour is unchanged. Management always sends `zone_id` (old engines ignore it).
+2. Deploy a split-capable engine build to every engine in the affected groups. Engines that do not advertise `split_dns.v1` cannot receive split configuration.
+3. Confirm the capability check passes. A failing check lists the blockers by kind and ID in the `409 split_dns_incompatible` response. Disconnected engines and management instances with no recent heartbeat count as blockers.
+4. Only then create or activate named views.
+
+Rolling back to default-only configuration is safe with the new binary. A binary **downgrade** while named views are active is unsupported. The `01400` Down migration refuses while named views exist, so delete the views first.
+
+> Note for the reviewer: the design review note lists the management upgrade before the engine upgrade, while the change request lists engines first. Both orders are safe because activation is gated on both. Pick one for the runbook.
+
+### Limits and error codes
+
+| Limit                                   | Value                                          |
+| --------------------------------------- | ---------------------------------------------- |
+| Views per family, including the default | 32 (31 named)                                  |
+| Client CIDRs per named view             | 128                                            |
+| View label                              | 1 to 63 characters, `[a-z0-9-]`, not `default` |
+| Named view CIDRs                        | at least 1                                     |
+
+| Code                                    | HTTP | Meaning                                                                |
+| --------------------------------------- | ---- | ---------------------------------------------------------------------- |
+| `invalid_view_name`                     | 400  | Label breaks the rules above.                                          |
+| `invalid_cidr`                          | 400  | Not a CIDR.                                                            |
+| `mapped_v6_cidr`                        | 400  | IPv4-mapped IPv6 prefix. Write the IPv4 form.                          |
+| `too_many_cidrs`                        | 400  | More than 128 CIDRs.                                                   |
+| `view_needs_cidr`                       | 400  | Named view without CIDRs.                                              |
+| `view_nesting`                          | 400  | A view under a view.                                                   |
+| `view_name_mismatch`                    | 400  | View origin differs from the default.                                  |
+| `view_engine_group`                     | 400  | View not in its default's engine group.                                |
+| `view_catalog`                          | 400  | Family is in a catalog, or is a catalog zone.                          |
+| `nameservers_needed`                    | 400  | New primary view without nameservers or clone.                         |
+| `nothing_to_clone`                      | 400  | Clone requested from a secondary.                                      |
+| `not_a_view` / `not_a_family`           | 400  | Wrong kind of zone for the operation.                                  |
+| `split_settings`                        | 400  | Split family without transfer peer CIDRs or a transfer key.            |
+| `split_upstream_key_required`           | 400  | Secondary view upstream without a TSIG key.                            |
+| `nat_ack_required`                      | 400  | `local_address` without the NAT acknowledgement.                       |
+| `update_key_bound`                      | 400  | A transfer-bound key is also an UPDATE key of another view.            |
+| `too_many_views`                        | 409  | 32 views already exist.                                                |
+| `duplicate_prefix`                      | 409  | CIDR already assigned to another view of the family.                   |
+| `view_name_taken`                       | 409  | Label already used in the family.                                      |
+| `tsig_key_bound`                        | 409  | Key already bound to another view of the family.                       |
+| `notify_ambiguous`                      | 409  | Two views notify one address with one key.                             |
+| `upstream_ambiguous`                    | 409  | Two views share an (upstream, key, source) tuple.                      |
+| `view_not_ready`                        | 409  | No image yet, or secondary not yet loaded.                             |
+| `view_state`                            | 409  | View is not in the state the operation needs.                          |
+| `split_dns_incompatible`                | 409  | An engine or management instance lacks `split_dns.v1`. Lists blockers. |
+| `dnssec_trust`                          | 409  | Change would leave bogus or missing DS cells below a hosted parent.    |
+| `dnssec_algorithm_mismatch`             | 409  | Signed views of a family use different algorithms.                     |
+| `dnssec_external_parent_unacknowledged` | 409  | Mixed signed and unsigned family needs the parent acknowledgement.     |
+| `family_has_views`                      | 409  | Default deleted while it has named views.                              |
+
+A stale `revision` returns 409 with the conflict code.
+
+### Budgets and environment variables
+
+| Variable                          | Where      | Default                | Meaning                                                                                                                        |
+| --------------------------------- | ---------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `NEXORA_AUTH_MEMORY_BUDGET_BYTES` | management | 2 GiB per engine group | Sum of images, journals and matchers. 0 means unlimited. A malformed value stops startup. Over budget, publication is refused. |
+| `NEXORA_ENGINE_AUTH_MAX_BYTES`    | engine     | 4 GiB                  | Second check on the decoded heap of hosted zones. A missing or non-positive value uses the default.                            |
+
+Size the management budget against the total image and journal size of each engine group. Raw image size is smaller than the decoded engine footprint, so do not copy the management budget into the engine variable.
+
+### DNSSEC on a split family
+
+1. Enable DNSSEC per view. All signed views of one family must use the same algorithm.
+2. Read the family DS summary with `GET /zones/{default_id}/dnssec/family-ds`. Its `desired` list is the DS union the parent should hold now.
+3. **Publish the union at the parent.** Put every entry of `desired` in the parent's DS RRset. Do not publish one view's DS alone, because the parent's DS set must cover every signed view. The DS union must also stay within what the registrar accepts.
+4. **Watch the warning count.** `warn` is `true` when the union has more than 8 DS records. Some registrars accept fewer. `warn_transition` is `true` when retiring keys are included. Check the registrar's limit before you add a signed view.
+5. Acknowledge each view's DS with `POST /zones/{view_id}/dnssec/rollovers/ds-published`. This is per view and per key.
+6. **External parent.** Check `GET /zones/{default_id}/dnssec/trust`. With an external parent the status is `unknown_until_acknowledged`. Verify the delegation from the intended resolver networks, then call `POST /zones/{default_id}/dnssec/acknowledge-external-parent` with the family revision. Absence of visibility is not success. The acknowledgement is audited and lasts until the family is deleted.
+7. For a hosted parent, the acknowledgement is refused (`parent_hosted`). Fix any `missing_ds` or `bogus` cell that the trust report lists.
+
+Validate with real validating resolvers that use a test trust anchor. Ordinary authoritative answers do not carry AD. A forwarding resolver that serves clients of different views from one cache can mix one view's DNSKEY with another view's RRSIG. Give each view its own resolver context.
+
+### Transfer key bindings for secondaries
+
+An external secondary that replicates two views from one address must use a different TSIG key per view.
+
+1. Create one TSIG key per view on the secondary and on Nexora.
+2. Bind each key to its view: `PUT /zones/{default_id}/views/{view_id}/transfer-keys/{key_id}` with `{ "revision": N }`. A key binds to one view per family. Binding is idempotent.
+3. Check the bindings with `GET /zones/{default_id}/transfer-bindings`.
+4. Configure the secondary to request each view with its key. For BIND, use `match-clients { key ...; }`.
+5. Remove a binding with `DELETE /zones/{default_id}/views/{view_id}/transfer-keys/{key_id}`.
+
+A bound key selects only its view, and that view's transfer ACL still applies. An unbound key, or a wrong source, is refused. Nexora does not fall back to the source-selected view.
+
+### Troubleshooting
+
+- **Clients get SERVFAIL for one view.** Check `nexora_auth_view_select_failures`. A non-zero rate means a selected view is unavailable or expired. For a secondary view, check its `loaded` flag, its refresh status and its SOA expiry. An expired view stays SERVFAIL until a transfer succeeds. Healthy siblings are not affected.
+- **DNSSEC clients get SERVFAIL from a signed view.** Check `nexora_auth_signature_expired_total`. A non-zero rate means the view's RRSIGs have expired and DO queries fail closed; re-sign the zone. It is counted separately from `nexora_auth_view_select_failures`, which covers unavailable or expired-SOA views only.
+- **Clients get the default when they should get a named view.** Check that the view is `active`, not `staged`. Confirm the client's source address with the preview endpoint. A client behind a recursive resolver, NAT or proxy appears as the resolver's address. Remember that ECS and `X-Forwarded-For` are not used.
+- **Activation refused with `split_dns_incompatible`.** Read the blocker list. Upgrade the listed engines or management instances, or wait for a disconnected one to reconnect.
+- **Activation refused with `dnssec_trust`.** Read the bogus or missing cells. Publish the missing DS, or leave the view staged.
+- **A transfer returns REFUSED.** Confirm the key is bound to the intended view and that the source matches that view's transfer CIDRs.
+- **Query log shows no view.** Rows written before split DNS have no attribution. Check that the log backend has the new fields (see the query-log section of the architecture document).
+
+Query-log attribution (U10): OTLP `nexora.zone.id`, `nexora.zone.family_id`, `nexora.zone.view` and `nexora.zone.config_revision`. ClickHouse columns `ZoneID`, `ZoneFamilyID`, `ViewName` and `ConfigRevision`. Loki metadata `nexora_zone_id`, `nexora_zone_family_id`, `nexora_zone_view` and `nexora_zone_config_revision`. API filters `zone_id`, `family_id` and `view`. An existing ClickHouse must have `deploy/clickhouse/querylog.sql` applied, which adds the columns with `ADD COLUMN IF NOT EXISTS`.
 
 ## Known limitations
 

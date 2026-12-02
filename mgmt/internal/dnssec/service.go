@@ -155,6 +155,15 @@ func (s *Service) Get(ctx context.Context, zoneID uuid.UUID) (*View, error) {
 	return v, nil
 }
 
+// lockFamily is the fence of every mutation here: it takes the family lock before the zone row, the
+// lock order of the view mutations in package zone.
+func lockFamily(ctx context.Context, zoneID uuid.UUID) func(pgx.Tx) error {
+	return func(tx pgx.Tx) error {
+		_, err := zone.LockFamilyTx(ctx, tx, zoneID)
+		return err
+	}
+}
+
 type settingsAudit struct {
 	Enabled  bool     `json:"enabled"`
 	Settings Settings `json:"settings"`
@@ -163,7 +172,7 @@ type settingsAudit struct {
 // Update enables (creating keys when the zone has none), reconfigures or disables signing of zoneID
 // at revision. Changing the algorithm of a signed zone is refused with ErrAlgorithmRollover.
 func (s *Service) Update(ctx context.Context, actor auth.Actor, zoneID uuid.UUID, revision int64, enabled bool, st Settings) (*View, error) {
-	_, err := s.Zones.Mutate(ctx, zoneID, func(tx pgx.Tx, z *zone.Zone) (string, any, any, zone.RebuildOptions, error) {
+	_, err := s.Zones.MutateFenced(ctx, zoneID, lockFamily(ctx, zoneID), func(tx pgx.Tx, z *zone.Zone) (string, any, any, zone.RebuildOptions, error) {
 		if z.Revision != revision {
 			return "", nil, nil, zone.RebuildOptions{}, fmt.Errorf("zone revision %d is stale (current %d): %w", revision, z.Revision, store.ErrConflict)
 		}
@@ -181,6 +190,9 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, zoneID uuid.UUID
 		} else {
 			err = Disable(ctx, tx, zoneID)
 		}
+		if err == nil {
+			err = s.rebuildSiblings(ctx, tx, zoneID)
+		}
 		return "updateZoneDnssec", before, after, zone.RebuildOptions{Force: true}, err
 	}, actor)
 	if err != nil {
@@ -196,7 +208,7 @@ func (s *Service) StartRollover(ctx context.Context, actor auth.Actor, zoneID uu
 	if role != "zsk" && role != "ksk" {
 		return nil, fmt.Errorf("%w: role %q must be zsk or ksk", ErrInvalidSettings, role)
 	}
-	_, err := s.Zones.Mutate(ctx, zoneID, func(tx pgx.Tx, z *zone.Zone) (string, any, any, zone.RebuildOptions, error) {
+	_, err := s.Zones.MutateFenced(ctx, zoneID, lockFamily(ctx, zoneID), func(tx pgx.Tx, z *zone.Zone) (string, any, any, zone.RebuildOptions, error) {
 		st, enabled, err := loadSettings(ctx, tx, s.Box, zoneID)
 		if err != nil {
 			return "", nil, nil, zone.RebuildOptions{}, err
@@ -227,7 +239,11 @@ func (s *Service) StartRollover(ctx context.Context, actor auth.Actor, zoneID uu
 		if busy >= 2 {
 			return "", nil, nil, zone.RebuildOptions{}, ErrRolloverInProgress
 		}
-		return "startZoneKeyRollover", nil, audit, zone.RebuildOptions{}, createKey(ctx, tx, s.Box, zoneID, st, "ksk", "active", "pending", s.now())
+		err = createKey(ctx, tx, s.Box, zoneID, st, "ksk", "active", "pending", s.now())
+		if err == nil {
+			err = s.rebuildSiblings(ctx, tx, zoneID) // the new DS joins the family's CDS union
+		}
+		return "startZoneKeyRollover", nil, audit, zone.RebuildOptions{}, err
 	}, actor)
 	if err != nil {
 		return nil, err
@@ -238,11 +254,14 @@ func (s *Service) StartRollover(ctx context.Context, actor auth.Actor, zoneID uu
 // ConfirmDS records that the parent publishes the DS of KSK keyID: its CDS/CDNSKEY are withdrawn
 // and, in a double-signature rollover, the older KSK is removed after the parent DS TTL.
 func (s *Service) ConfirmDS(ctx context.Context, actor auth.Actor, zoneID, keyID uuid.UUID) (*View, error) {
-	_, err := s.Zones.Mutate(ctx, zoneID, func(tx pgx.Tx, z *zone.Zone) (string, any, any, zone.RebuildOptions, error) {
+	_, err := s.Zones.MutateFenced(ctx, zoneID, lockFamily(ctx, zoneID), func(tx pgx.Tx, z *zone.Zone) (string, any, any, zone.RebuildOptions, error) {
 		tag, err := tx.Exec(ctx, `UPDATE dnssec_keys SET ds_state = 'seen', ds_seen_at = $3
 			WHERE id = $1 AND zone_id = $2 AND role = 'ksk' AND state = 'active' AND ds_state = 'pending'`, keyID, zoneID, s.now())
 		if err == nil && tag.RowsAffected() == 0 {
 			err = ErrNotPendingKSK
+		}
+		if err == nil {
+			err = s.rebuildSiblings(ctx, tx, zoneID) // the family's CDS union may now be withdrawn
 		}
 		return "confirmZoneKskDs", nil, map[string]string{"key_id": keyID.String()}, zone.RebuildOptions{}, err
 	}, actor)

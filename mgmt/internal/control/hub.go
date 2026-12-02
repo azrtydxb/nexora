@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -63,6 +64,9 @@ type Hub struct {
 	// latest is each engine's most recently registered stream on this instance: a restarted engine
 	// can reconnect before the server notices that its previous stream is gone.
 	latest map[string]*subscriber
+
+	// withheld counts snapshot offers skipped because the subscriber lacks a required capability.
+	withheld atomic.Uint64
 }
 
 // subscriber is one connected engine stream. out holds at most one pending message; a newer
@@ -73,6 +77,7 @@ type subscriber struct {
 	engineID          string
 	sessionID         uuid.UUID // unique per stream, including reconnects to this instance
 	certificateSerial string    // authenticated certificate, immutable for this stream
+	capabilities      []string  // from Hello, immutable for this stream
 	id                uuid.UUID
 	out               chan *controlv1.ServerMessage
 	// control carries certificate messages and ODoH key sets; nothing replaces a queued one.
@@ -104,6 +109,7 @@ type subscriber struct {
 	updateTokens             float64
 	updateRefilled           time.Time
 	logRequests              map[string]time.Time // ids of log requests sent and not yet answered
+	withheldVersion          uint64               // last version reported as withheld for a missing capability
 }
 
 const (
@@ -509,6 +515,10 @@ func (h *Hub) offerTarget(ctx context.Context, s *subscriber, t fleet.Target, ks
 	s.engineGroupID = t.EngineGroupID
 	s.mu.Unlock()
 	if t.Snapshot == nil {
+		return
+	}
+	if missing := missingCapabilities(t.Snapshot.RequiredCapabilities, s.capabilities); len(missing) > 0 {
+		h.recordCapabilityWithheld(s, t.Version, missing)
 		return
 	}
 	if ks.rpzOK {

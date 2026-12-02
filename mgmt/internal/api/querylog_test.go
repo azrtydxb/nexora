@@ -145,3 +145,40 @@ func TestSearchQueryLogResolvesNames(t *testing.T) {
 		}
 	}
 }
+
+// TestSearchQueryLogViewAttribution covers the zone-view filters and the optional attribution
+// fields: present for an authoritative record, omitted for a recursive one.
+func TestSearchQueryLogViewAttribution(t *testing.T) {
+	rb := &recordingBackend{}
+	e := newAPIWith(t, func(d *api.Deps) { d.QueryLog = rb })
+	c := e.client(t)
+	if code := c.do("POST", "/setup", map[string]any{"token": e.setup, "username": "admin", "email": "a@example.test", "password": "admin-password-1"}, nil); code != http.StatusCreated {
+		t.Fatalf("setup -> %d", code)
+	}
+	rb.page = querylog.Page{Records: []querylog.Record{
+		{Name: "www.example.test.", Cache: "auth", ZoneID: "z-lan", ZoneFamilyID: "z-def", ViewName: "lan", ConfigRevision: 7},
+		{Name: "plain.test."},
+	}}
+	if code := c.do("GET", "/query-log?zone_id=z-lan&zone_id=z-def&family_id=z-def&view=default&view=lan", nil, nil); code != http.StatusOK {
+		t.Fatalf("filters -> %d", code)
+	}
+	if len(rb.got.ZoneIDs) != 2 || rb.got.ZoneIDs[0] != "z-lan" || len(rb.got.FamilyIDs) != 1 || rb.got.FamilyIDs[0] != "z-def" ||
+		len(rb.got.ViewNames) != 2 || rb.got.ViewNames[0] != "default" || rb.got.ViewNames[1] != "lan" {
+		t.Fatalf("query: %+v", rb.got)
+	}
+	var raw struct {
+		Records []map[string]any `json:"records"`
+	}
+	if code := c.do("GET", "/query-log", nil, &raw); code != http.StatusOK || len(raw.Records) != 2 {
+		t.Fatalf("search -> %d %+v", code, raw)
+	}
+	a, p := raw.Records[0], raw.Records[1]
+	if a["zone_id"] != "z-lan" || a["zone_family_id"] != "z-def" || a["view_name"] != "lan" || a["config_revision"] != float64(7) {
+		t.Fatalf("authoritative record: %+v", a)
+	}
+	for _, k := range []string{"zone_id", "zone_family_id", "view_name", "config_revision"} {
+		if _, ok := p[k]; ok {
+			t.Fatalf("recursive record has %s: %+v", k, p)
+		}
+	}
+}

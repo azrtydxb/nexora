@@ -41,21 +41,42 @@ pub fn handle_notify(
     let signing = signed.as_ref().map(|(k, m)| (&**k, &m[..]));
     let mut buf = [0u8; 255];
     let lower = lowercase_into(q.qname, &mut buf);
-    let Some(zone) = set.get(lower) else {
+    let Some(family) = set.family(lower) else {
         return reply(raw, &q, FLAG_QR, wire::RCODE_NOTAUTH, signing, now);
     };
-    // A primary with a configured key accepts only NOTIFYs signed with that key; one without a key
-    // accepts its address alone.
     let signer = signed.as_ref().map(|(k, _)| k.lower_wire_name());
-    let from_primary = zone.primaries.iter().any(|(addr, key)| {
-        addr.ip() == client.ip()
-            && key
-                .as_deref()
-                .is_none_or(|want| signer.as_deref() == Some(want))
-    });
-    if !zone.secondary || !from_primary {
-        return reply(raw, &q, FLAG_QR, wire::RCODE_REFUSED, signing, now);
-    }
+    let zone = if family.is_split() {
+        // A wire NOTIFY carries no trusted view id: only the verified key, exactly matching one
+        // view's configured primary endpoint, identifies the view. Unsigned, unbound or ambiguous
+        // NOTIFYs wake nothing.
+        let Some(signer) = signer.as_deref() else {
+            return reply(raw, &q, FLAG_QR, wire::RCODE_REFUSED, None, now);
+        };
+        let mut hits = family.views().filter(|z| {
+            z.secondary
+                && z.primaries
+                    .iter()
+                    .any(|(addr, key)| addr.ip() == client.ip() && key.as_deref() == Some(signer))
+        });
+        match (hits.next(), hits.next()) {
+            (Some(z), None) => z,
+            _ => return reply(raw, &q, FLAG_QR, wire::RCODE_REFUSED, signing, now),
+        }
+    } else {
+        // A primary with a configured key accepts only NOTIFYs signed with that key; one without a
+        // key accepts its address alone.
+        let zone = &family.default;
+        let from_primary = zone.primaries.iter().any(|(addr, key)| {
+            addr.ip() == client.ip()
+                && key
+                    .as_deref()
+                    .is_none_or(|want| signer.as_deref() == Some(want))
+        });
+        if !zone.secondary || !from_primary {
+            return reply(raw, &q, FLAG_QR, wire::RCODE_REFUSED, signing, now);
+        }
+        zone
+    };
     let serial = msg::walk_rrs(raw, q.question_end, usize::from(be16(raw, 6)))
         .ok()
         .and_then(|(rrs, _)| {
@@ -71,6 +92,14 @@ pub fn handle_notify(
         source: client.to_string(),
         serial: serial.unwrap_or(0),
         has_serial: serial.is_some(),
+        // A zone without management identifiers is matched by name only (old engine contract).
+        zone_id: if zone.ident.is_legacy() {
+            String::new()
+        } else {
+            zone.ident.zone_id.to_string()
+        },
+        tsig_key: signer.as_deref().map(to_ascii).unwrap_or_default(),
+        config_revision: zone.ident.config_revision,
     });
     reply(
         raw,

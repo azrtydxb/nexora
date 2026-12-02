@@ -46,6 +46,10 @@ message Hello {
   uint64 applied_version = 3; // 0 when nothing applied
   string engine_version = 4;
   string tls_fingerprint_sha256 = 300; // M2: empty when the engine holds no DNS serving certificate
+  // Split DNS: optional features this engine build supports; today only "split_dns.v1". Management
+  // stores them per engine and never delivers a snapshot whose required_capabilities the engine
+  // lacks. An old engine sends none, so it counts as lacking every capability.
+  repeated string capabilities = 1400;
 }
 
 message Applied {
@@ -110,6 +114,13 @@ message ConfigSnapshot {
   // M8: DNS protocols.
   MdnsConfig mdns = 900; // M8: absent = mDNS gateway and reflector off
   OdohConfig odoh = 901; // M8: absent = ODoH target and proxy off
+  // Split DNS: capabilities the engine must support to apply this snapshot ("split_dns.v1").
+  // Management sets it only when the snapshot holds a split zone family (a named view); otherwise it
+  // stays empty so old engines keep working. A new engine rejects (Rejected) a snapshot that requires
+  // a capability it does not know. An old engine ignores this field, but a split snapshot also lists
+  // the same origin more than once in auth_zones, which an old engine rejects as a duplicate origin
+  // and so fails closed: it never serves a private view as the default one.
+  repeated string required_capabilities = 1400;
 }
 
 enum UpstreamStrategy {
@@ -474,6 +485,14 @@ message NotifyTarget {
   string tsig_key = 2;
 }
 
+// Split DNS: whether a zone view can be served right now. An UNAVAILABLE view (for example a secondary
+// view with no loaded data) answers SERVFAIL for its clients and never falls through to another view.
+enum AuthViewState {
+  AUTH_VIEW_STATE_UNSPECIFIED = 0; // treated as ACTIVE (management without split DNS)
+  AUTH_VIEW_STATE_ACTIVE = 1;
+  AUTH_VIEW_STATE_UNAVAILABLE = 2;
+}
+
 message AuthZone {
   string name = 1;               // absolute, lowercase, trailing dot
   AuthZoneKind kind = 2;
@@ -492,6 +511,17 @@ message AuthZone {
   repeated string primary_tsig_keys = 200;
   repeated string allow_query_cidrs = 700;  // M6: empty = ConfigSnapshot.authoritative_allow_cidrs
   repeated string update_allow_cidrs = 701; // M6: empty = any source (TSIG still required)
+  // Split DNS (1400-1499). Several AuthZone entries may share the same name when they are views of one
+  // family. Management always sets zone_id, even without split DNS; old engines ignore it. A new
+  // engine keys zone state, image reuse, delta advance and transfers by zone_id, and falls back to the
+  // name only when zone_id is empty and the snapshot has no split family.
+  string zone_id = 1400;                  // UUID of this zone view; stable across edits
+  string family_id = 1401;                // UUID shared by all views of one origin; empty = not split
+  string view_name = 1402;                // operator name of the view; empty for the default view
+  repeated string match_cidrs = 1403;     // client networks that select this view; empty = default view
+  uint64 config_revision = 1404;          // bumps on any change to this view's bindings or matching
+  repeated string transfer_bind_keys = 1405; // TSIG key names bound to this view for transfers
+  AuthViewState state = 1406;             // UNSPECIFIED = ACTIVE
 }
 
 message TsigSecret {
@@ -512,6 +542,11 @@ message NotifyReceived {
   string source = 2; // "ip:port"
   uint32 serial = 3;
   bool has_serial = 4;
+  // Split DNS (1400-1499). The engine sets these when it has resolved which view the NOTIFY targets;
+  // management uses them to pick the view when several share the zone name.
+  string zone_id = 1400;         // AuthZone.zone_id the engine matched; empty = by name only
+  string tsig_key = 1401;        // key name that verified the NOTIFY; empty = unsigned
+  uint64 config_revision = 1402; // AuthZone.config_revision the engine held when it matched
 }
 
 message UpdateRequest {
@@ -520,6 +555,10 @@ message UpdateRequest {
   string client = 3;   // "ip:port"
   bytes message = 4;   // complete UPDATE wire message including its TSIG RR
   string tsig_key = 5; // key that verified on the engine
+  // Split DNS (1400-1499): the view the engine routed this UPDATE to, so management applies it to
+  // that view and not to another view of the same name.
+  string zone_id = 1400;         // AuthZone.zone_id; empty = by name only (old engine)
+  uint64 config_revision = 1401; // AuthZone.config_revision the engine held
 }
 
 message UpdateResult {

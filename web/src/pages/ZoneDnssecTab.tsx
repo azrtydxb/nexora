@@ -19,6 +19,8 @@ import {
   StatusDot,
 } from "@/components/common";
 import { HelpTip } from "@/components/HelpTip";
+import { ZoneFamilyDnssecPanel } from "@/pages/ZoneFamilyDnssecPanel";
+import { ViewErrorAlert } from "@/pages/ZoneViewErrors";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -74,6 +76,9 @@ export function ZoneDnssecTab({ zone }: { zone: Zone }) {
               <KeysSection zone={zone} dnssec={d} />
               <DsSection zone={zone} dnssec={d} />
             </>
+          )}
+          {!zone.view_of && zone.view_count > 0 && (
+            <ZoneFamilyDnssecPanel zone={zone} />
           )}
         </>
       )}
@@ -296,9 +301,8 @@ function SettingsForm({ zone, dnssec }: { zone: Zone; dnssec: Dnssec }) {
           </fieldset>
           <div className="bg-muted/40 flex flex-wrap items-center justify-end gap-3 border-t px-5 py-3">
             {update.error ? (
-              <ErrorAlert
+              <ViewErrorAlert
                 error={update.error}
-                thing="The zone"
                 className="mr-auto w-auto flex-1 py-2"
               />
             ) : (

@@ -269,12 +269,12 @@ func (e *catEnv) loadCatalog(t *testing.T, cat catzone.View, serial uint32, reco
 
 func (e *catEnv) zoneByName(t *testing.T, name string) *zone.Zone {
 	t.Helper()
-	z, err := e.zones.GetZoneByName(context.Background(), name)
+	f, err := e.zones.GetFamilyByName(context.Background(), name)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil
 	}
 	must(t, err)
-	return z
+	return f.Default
 }
 
 func (e *catEnv) refreshRequested(t *testing.T, zoneID uuid.UUID) bool {

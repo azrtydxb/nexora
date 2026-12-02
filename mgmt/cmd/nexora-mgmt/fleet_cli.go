@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/piwi3910/nexora/mgmt/internal/auth"
+	"github.com/piwi3910/nexora/mgmt/internal/config"
 	"github.com/piwi3910/nexora/mgmt/internal/control"
 	"github.com/piwi3910/nexora/mgmt/internal/fleet"
 	"github.com/piwi3910/nexora/mgmt/internal/pki"
@@ -27,7 +28,11 @@ var cliActor = auth.Actor{Type: "system", ID: "cli", Name: "cli"}
 // publish from the CLI builds the snapshots an instance would.
 func cliBuildConfig() snapshot.BuildConfig {
 	backend := os.Getenv("NEXORA_QUERYLOG_BACKEND")
-	return snapshot.BuildConfig{QueryLogToManagement: backend == "" || backend == "builtin", DefaultOTLPEndpoint: os.Getenv("NEXORA_OTLP_ENDPOINT")}
+	budget, err := config.ParseAuthMemoryBudget(os.Getenv("NEXORA_AUTH_MEMORY_BUDGET_BYTES"))
+	if err != nil {
+		budget = config.DefaultAuthMemoryBudget // serve rejects a malformed value at start
+	}
+	return snapshot.BuildConfig{QueryLogToManagement: backend == "" || backend == "builtin", DefaultOTLPEndpoint: os.Getenv("NEXORA_OTLP_ENDPOINT"), AuthMemoryBudget: budget}
 }
 
 // labelFlags collects repeated --label k=v flags.

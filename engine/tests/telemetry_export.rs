@@ -52,6 +52,7 @@ fn record(rcode: u8) -> QueryRecord {
         rpz_zone: NO_RPZ_ZONE,
         acl_refused: 0,
         upstream_raced: 1,
+        auth_view: None,
     }
 }
 
@@ -473,6 +474,8 @@ fn metrics_endpoint_exposes_every_architecture_name() {
         "nexora_upstream_failures_total{",
         "nexora_upstream_mismatched_replies_total",
         "nexora_export_dropped_total{signal=\"logs\"}",
+        "nexora_auth_signature_expired_total 0",
+        "nexora_auth_view_select_failures_total 0",
         "nexora_config_version 1",
         "nexora_control_connected",
         "nexora_control_revoked 0",

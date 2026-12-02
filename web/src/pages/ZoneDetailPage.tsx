@@ -2,9 +2,9 @@ import { useState } from "react";
 import { ChevronLeft, Trash2 } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router";
 
-import { useDeleteZone, useZone } from "@/api/zones";
+import { useZone } from "@/api/zones";
 import { useCan } from "@/auth/AuthProvider";
-import { ConfirmDialog, ErrorAlert } from "@/components/common";
+import { ErrorAlert } from "@/components/common";
 import { PageHeader } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,15 +15,18 @@ import { ZoneDnssecTab } from "@/pages/ZoneDnssecTab";
 import { ZoneImportExportTab } from "@/pages/ZoneImportExportTab";
 import { ZoneRecordsTab } from "@/pages/ZoneRecordsTab";
 import { ZoneTransfersTab } from "@/pages/ZoneTransfersTab";
+import { DeleteZoneDialog } from "@/pages/ZoneViewDialogs";
+import { ZoneViewsTab } from "@/pages/ZoneViewsTab";
 
 export function ZoneDetailPage() {
   const { zoneId = "" } = useParams();
   const navigate = useNavigate();
   const zone = useZone(zoneId);
   const canDelete = useCan("deleteZone");
-  const del = useDeleteZone();
   const [deleting, setDeleting] = useState(false);
   const z = zone.data;
+  // A named view is a concrete zone of a family; views are managed from the default zone.
+  const isView = !!z?.view_of;
 
   return (
     <>
@@ -47,7 +50,8 @@ export function ZoneDetailPage() {
           <PageHeader
             title={z.name}
             actions={
-              canDelete && (
+              canDelete &&
+              !isView && (
                 <Button
                   variant="outline"
                   className="hover:text-destructive"
@@ -66,6 +70,28 @@ export function ZoneDetailPage() {
             <span className="tabular-nums">serial {z.serial}</span>
             <span aria-hidden>·</span>
             <span className="tabular-nums">default TTL {z.default_ttl}</span>
+            {isView && (
+              <>
+                <Badge variant="outline" data-testid="zone-view-badge">
+                  view {z.view_name}
+                </Badge>
+                <Badge variant="outline">{z.state}</Badge>
+                <span className="font-mono text-xs">
+                  {z.match_cidrs.join(", ")}
+                </span>
+                <Link
+                  to={`/zones/${z.view_of}`}
+                  className="text-primary hover:underline"
+                >
+                  Default view and all views
+                </Link>
+              </>
+            )}
+            {!isView && z.view_count > 0 && (
+              <Badge variant="outline" data-testid="zone-view-count">
+                {z.view_count} named view{z.view_count === 1 ? "" : "s"}
+              </Badge>
+            )}
             {z.dnssec_enabled && (
               <Badge variant="outline" className="border-success/40">
                 signed
@@ -74,15 +100,23 @@ export function ZoneDetailPage() {
           </div>
           <ZoneZonemdCard key={z.id} zone={z} />
           <Tabs defaultValue="records">
-            <TabsList>
-              <TabsTrigger value="records">Records</TabsTrigger>
-              <TabsTrigger value="transfers">Transfers</TabsTrigger>
-              <TabsTrigger value="dnssec">DNSSEC</TabsTrigger>
-              <TabsTrigger value="import-export">Import/Export</TabsTrigger>
-            </TabsList>
+            <div className="max-w-full overflow-x-auto">
+              <TabsList>
+                <TabsTrigger value="records">Records</TabsTrigger>
+                {!isView && <TabsTrigger value="views">Views</TabsTrigger>}
+                <TabsTrigger value="transfers">Transfers</TabsTrigger>
+                <TabsTrigger value="dnssec">DNSSEC</TabsTrigger>
+                <TabsTrigger value="import-export">Import/Export</TabsTrigger>
+              </TabsList>
+            </div>
             <TabsContent value="records" className="mt-4">
               <ZoneRecordsTab zone={z} />
             </TabsContent>
+            {!isView && (
+              <TabsContent value="views" className="mt-4">
+                <ZoneViewsTab zone={z} />
+              </TabsContent>
+            )}
             <TabsContent value="transfers" className="mt-4">
               <ZoneTransfersTab zone={z} />
             </TabsContent>
@@ -94,16 +128,9 @@ export function ZoneDetailPage() {
             </TabsContent>
           </Tabs>
           {deleting && (
-            <ConfirmDialog
-              title="Delete zone"
-              description={`Delete ${z.name} with all its records, keys and settings? Engines stop answering for it once they apply the new configuration.`}
-              confirmLabel="Delete zone"
-              pendingLabel="Deleting…"
-              thing="This zone"
-              onConfirm={async () => {
-                await del.mutateAsync(z);
-                void navigate("/zones");
-              }}
+            <DeleteZoneDialog
+              zone={z}
+              onDeleted={() => void navigate("/zones")}
               onClose={() => setDeleting(false)}
             />
           )}

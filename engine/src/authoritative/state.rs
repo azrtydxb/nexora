@@ -1,9 +1,8 @@
 //! Process-wide authoritative state that survives snapshot swaps, and the hook run after each
 //! applied snapshot.
 
-use super::T_SOA;
 use super::notify_in::NotifySink;
-use super::notify_out::{NotifyJob, NotifyResult, send_notify};
+use super::notify_out::{NotifyJob, NotifyResult, plan_notifies, send_notify};
 use super::update::UpdateForwarder;
 use crate::proto::{self, EngineMessage, engine_message::Msg};
 use crate::runtime::Runtime;
@@ -167,22 +166,9 @@ pub fn after_apply(shared: &Shared, rt: &Runtime) {
         return;
     }
     let counters = &shared.metrics.auth.notify_sent;
-    for (origin, _) in &rt.auth_changed {
-        let Some(zone) = rt.auth.get(origin) else {
-            continue;
-        };
-        let Some(soa) = zone.apex().get(T_SOA) else {
-            continue;
-        };
-        let rdata = zone.soa_rdata();
-        let mut soa_rr = Vec::with_capacity(origin.len() + 10 + rdata.len());
-        soa_rr.extend_from_slice(origin);
-        soa_rr.extend_from_slice(&T_SOA.to_be_bytes());
-        soa_rr.extend_from_slice(&1u16.to_be_bytes());
-        soa_rr.extend_from_slice(&soa.ttl.to_be_bytes());
-        soa_rr.extend_from_slice(&(rdata.len() as u16).to_be_bytes());
-        soa_rr.extend_from_slice(rdata);
-        for (target, key_name) in &zone.notify {
+    for view in plan_notifies(&rt.auth, &rt.auth_changed) {
+        let (origin, soa_rr) = (view.zone, view.soa_rr);
+        for (target, key_name) in &view.targets {
             let (zone, soa_rr, target) = (origin.clone(), soa_rr.clone(), *target);
             let (key_name, keyring) = (key_name.clone(), shared.auth.keyring.clone());
             let counters = counters.clone();

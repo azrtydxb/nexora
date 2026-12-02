@@ -10,17 +10,66 @@ use super::set::AuthSet;
 use super::writer::{Section, Writer};
 use super::zone::{Node, Zone};
 use super::{T_A, T_AAAA, T_ANY, T_CNAME, T_DNAME, T_DS, T_NS, T_SOA};
+use crate::acl::Acl;
 use crate::wire::{RCODE_NOERROR, RCODE_NXDOMAIN, RCODE_SERVFAIL};
+use std::net::IpAddr;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 const RCODE_YXDOMAIN: u8 = 6;
 const CLASS_IN: u16 = 1;
 /// CNAME/DNAME hops followed after the query name (`dnssec::MAX_PROOFS` assumes 8).
 const MAX_CHAIN: usize = 8;
 
-pub struct Limits {
+pub struct Limits<'a> {
     /// Largest message `respond` may write; the caller's OPT is already subtracted.
     pub max_len: usize,
     pub recursion_available: bool,
+    /// The transport source address; every hosted family the answer enters selects its view for
+    /// this client (IPv4-mapped IPv6 counts as IPv4).
+    pub client: IpAddr,
+    /// The ACL for a view without its own allow-query, applied to CNAME/DNAME hops into another
+    /// hosted zone (the first zone's ACL is the caller's business). `None` allows every hop.
+    pub default_acl: Option<&'a Acl>,
+    /// Counts selected views that must answer SERVFAIL (spec S-9).
+    pub select_failures: Option<&'a AtomicU64>,
+    /// Counts DO answers refused with SERVFAIL because a signed view's signatures expired.
+    /// Disjoint from `select_failures`: an unavailable view is decided first and never reaches
+    /// the signature check.
+    pub sig_expired: Option<&'a AtomicU64>,
+}
+
+impl Limits<'_> {
+    /// Limits for `client` without hop ACLs or failure counting.
+    pub fn new(max_len: usize, recursion_available: bool, client: IpAddr) -> Limits<'static> {
+        Limits {
+            max_len,
+            recursion_available,
+            client,
+            default_acl: None,
+            select_failures: None,
+            sig_expired: None,
+        }
+    }
+
+    fn sig_expired(&self) {
+        if let Some(c) = self.sig_expired {
+            c.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    fn select_failed(&self) {
+        if let Some(c) = self.select_failures {
+            c.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// Whether the client may query `zone` (the view a hop selected).
+    fn allows(&self, zone: &Zone) -> bool {
+        match zone.allow_query.as_ref().or(self.default_acl) {
+            Some(acl) => acl.allows_all() || acl.allows(self.client),
+            None => true,
+        }
+    }
 }
 
 pub enum Served {
@@ -61,24 +110,49 @@ enum Step {
     Stop(u8),
 }
 
-/// Answers `q` from the hosted zone that holds its name; header, question, answer, authority
-/// and additional sections without OPT.
-pub fn respond(set: &AuthSet, q: &Question<'_>, out: &mut [u8], limits: Limits) -> Served {
+/// Answers `q` from the view of the hosted zone that holds its name, selected for
+/// `limits.client`; header, question, answer, authority and additional sections without OPT.
+pub fn respond(set: &AuthSet, q: &Question<'_>, out: &mut [u8], limits: Limits<'_>) -> Served {
     let mut lower_buf = [0u8; 255];
     let qlower = lowercase_into(q.qname, &mut lower_buf);
     if q.qclass != CLASS_IN {
         return Served::NotHosted;
     }
-    let Some(first_zone) = set.find_for_query(qlower, q.qtype) else {
+    let Some(family) = set.find_for_query(qlower, q.qtype) else {
         return Served::NotHosted;
     };
+    respond_in(set, family.select(limits.client), q, out, limits)
+}
+
+/// [`respond`] for a caller that already selected the first view (so selection runs once per
+/// query). Every later hop selects the target family's view for the same client.
+pub fn respond_in(
+    set: &AuthSet,
+    first_zone: &Zone,
+    q: &Question<'_>,
+    out: &mut [u8],
+    limits: Limits<'_>,
+) -> Served {
+    let mut lower_buf = [0u8; 255];
+    let qlower = lowercase_into(q.qname, &mut lower_buf);
+    if q.qclass != CLASS_IN {
+        return Served::NotHosted;
+    }
     let Some(mut w) = Writer::new(out, limits.max_len, q) else {
         return Served::Done(0);
     };
     let ra = limits.recursion_available;
     let do_bit = q.edns.is_some_and(|e| e.do_bit);
     let mut proofs = Proofs::default();
-    if first_zone.expired {
+    // Fail closed: an unavailable or expired selected view never falls back to another view.
+    if first_zone.must_servfail() {
+        limits.select_failed();
+        return Served::Done(w.finish(RCODE_SERVFAIL, false, ra));
+    }
+    // A DNSSEC answer needs valid signatures: expired ones answer SERVFAIL, they are never
+    // stripped to make the view look unsigned.
+    if do_bit && first_zone.sigs_expired() {
+        limits.sig_expired();
         return Served::Done(w.finish(RCODE_SERVFAIL, false, ra));
     }
 
@@ -119,10 +193,26 @@ pub fn respond(set: &AuthSet, q: &Question<'_>, out: &mut [u8], limits: Limits) 
                     w.reset();
                     return Served::Done(w.finish(RCODE_SERVFAIL, aa, ra));
                 }
-                let Some(z) = set.find(next) else {
+                let Some(family) = set.find(next) else {
                     return Served::Done(finish(w, &mut proofs, RCODE_NOERROR, aa, ra));
                 };
-                if !seen.push(next) || z.expired {
+                // The same client selects the target family's view; views of one family never mix.
+                let z: &Zone = family.select(limits.client);
+                if !seen.push(next) {
+                    return Served::Done(finish(w, &mut proofs, RCODE_NOERROR, aa, ra));
+                }
+                if z.must_servfail() {
+                    limits.select_failed();
+                    w.reset();
+                    return Served::Done(w.finish(RCODE_SERVFAIL, false, ra));
+                }
+                if do_bit && z.sigs_expired() {
+                    limits.sig_expired();
+                    w.reset();
+                    return Served::Done(w.finish(RCODE_SERVFAIL, false, ra));
+                }
+                // The reselected view's allow-query ends the chain at the CNAME already written.
+                if !std::ptr::eq(z, zone) && !limits.allows(z) {
                     return Served::Done(finish(w, &mut proofs, RCODE_NOERROR, aa, ra));
                 }
                 zone = z;

@@ -70,7 +70,8 @@ export function ZonesPage() {
   const canListKeys = useCan("listTsigKeys");
   const zones = useZones();
   const [creating, setCreating] = useState(false);
-  const rows = zones.data ?? [];
+  // The table lists logical zones: named views are reached from their default zone's Views tab.
+  const rows = (zones.data ?? []).filter((z) => !z.view_of);
 
   return (
     <>
@@ -122,6 +123,7 @@ export function ZonesPage() {
                 </span>
               </TableHead>
               <TableHead>Engine group</TableHead>
+              <TableHead className="text-right">Views</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -168,11 +170,21 @@ export function ZonesPage() {
                 <TableCell className="py-3 whitespace-nowrap">
                   <EngineGroupName id={z.engine_group_id} />
                 </TableCell>
+                <TableCell
+                  className="py-3 text-right tabular-nums"
+                  data-testid={`zone-view-count-${z.name}`}
+                >
+                  {z.view_count > 0 ? (
+                    z.view_count
+                  ) : (
+                    <span className="text-muted-foreground">0</span>
+                  )}
+                </TableCell>
               </TableRow>
             ))}
-            {zones.isPending && <MessageRow colSpan={6}>Loading…</MessageRow>}
+            {zones.isPending && <MessageRow colSpan={7}>Loading…</MessageRow>}
             {zones.isSuccess && rows.length === 0 && (
-              <MessageRow colSpan={6}>No zones yet.</MessageRow>
+              <MessageRow colSpan={7}>No zones yet.</MessageRow>
             )}
           </TableBody>
         </Table>

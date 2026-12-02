@@ -45,7 +45,7 @@ type SearchQuery = NonNullable<
 >;
 
 const pageSize = 100;
-const columns = 11;
+const columns = 12;
 
 const opts = (values: string[]) => values.map((value) => ({ value }));
 const qtypes = opts([
@@ -77,7 +77,7 @@ const sources = Object.entries(sourceLabels).map(([value, label]) => ({
 }));
 
 // URL parameters mirror the API's: the text fields once, the list fields repeated.
-const textKeys = ["name", "client"] as const;
+const textKeys = ["name", "client", "view"] as const;
 const listKeys = [
   "qtype",
   "rcode",
@@ -153,6 +153,8 @@ export function QueryLogPage() {
         list_id: list("list_id"),
         policy_group: list("policy_group"),
         engine_id: list("engine_id"),
+        // One view label ("default" for the default view); the API takes a list.
+        view: f.view ? [f.view] : undefined,
         limit: pageSize,
         cursor,
       };
@@ -397,6 +399,20 @@ export function QueryLogPage() {
             )}
           </Field>
           <Field
+            label="View"
+            htmlFor="querylog-view"
+            tip={<HelpTip id="querylog-view" label="View" />}
+          >
+            <Input
+              id="querylog-view"
+              data-testid="querylog-view-filter"
+              className="font-mono"
+              placeholder="default or a view name"
+              value={form.view}
+              onChange={(e) => set("view", e.target.value)}
+            />
+          </Field>
+          <Field
             label="Engine"
             htmlFor="querylog-engine"
             tip={<HelpTip id="querylog-engine" label="Engine" />}
@@ -476,6 +492,7 @@ export function QueryLogPage() {
             <col className="w-24" />
             <col className="w-20" />
             <col className="w-28" />
+            <col className="w-24" />
             <col />
             <col className="w-28" />
             <col className="w-24" />
@@ -492,6 +509,12 @@ export function QueryLogPage() {
               <TableHead className="h-10">Response</TableHead>
               <TableHead className="h-10">Cache</TableHead>
               <TableHead className="h-10">Filter</TableHead>
+              <TableHead className="h-10">
+                <span className="inline-flex items-center gap-1.5">
+                  View
+                  <HelpTip id="querylog-col-view" label="View" />
+                </span>
+              </TableHead>
               <TableHead className="h-10">
                 <span className="inline-flex items-center gap-1.5">
                   Reason
@@ -643,6 +666,17 @@ function RecordRow({ r }: { r: QueryLogRecord }) {
           )}
         </TableCell>
         <TableCell
+          className="truncate py-2 font-mono text-[13px] whitespace-nowrap"
+          data-testid="querylog-view"
+          title={
+            r.view_name
+              ? `${r.view_name} (revision ${r.config_revision ?? "?"})`
+              : undefined
+          }
+        >
+          {r.view_name || <span className="text-muted-foreground">—</span>}
+        </TableCell>
+        <TableCell
           className={cn(
             "max-w-[24rem] truncate py-2 whitespace-nowrap",
             reason === "—" && "text-muted-foreground",
@@ -697,6 +731,11 @@ function RecordRow({ r }: { r: QueryLogRecord }) {
                 {r.upstream &&
                   `${r.upstream}${r.upstreams_raced > 1 ? ` (raced ${r.upstreams_raced})` : ""}`}
               </Detail>
+              <Detail label="View">
+                {r.view_name &&
+                  `${r.view_name}${r.config_revision !== undefined ? ` (config revision ${r.config_revision})` : ""}`}
+              </Detail>
+              <Detail label="Zone">{r.zone_id}</Detail>
               <Detail label="Engine">{r.engine_id}</Detail>
             </dl>
           </TableCell>

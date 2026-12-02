@@ -23,10 +23,7 @@ pub(crate) fn ask_with(set: &AuthSet, name: &str, qtype: RecordType, max_len: us
         set,
         &q,
         &mut out,
-        Limits {
-            max_len,
-            recursion_available: false,
-        },
+        Limits::new(max_len, false, std::net::Ipv4Addr::LOCALHOST.into()),
     ) {
         Served::Done(n) => Message::from_vec(&out[..n]).unwrap(),
         Served::NotHosted => panic!("{name} not hosted"),
@@ -203,10 +200,7 @@ fn names_outside_hosted_zones_are_not_hosted() {
             &s,
             &q,
             &mut out,
-            Limits {
-                max_len: 512,
-                recursion_available: true
-            }
+            Limits::new(512, true, std::net::Ipv4Addr::LOCALHOST.into())
         ),
         Served::NotHosted
     ));

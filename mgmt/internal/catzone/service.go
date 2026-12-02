@@ -218,7 +218,7 @@ func (s *Service) Regenerate(ctx context.Context, tx pgx.Tx, catalogZoneIDs []uu
 		if err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, "SELECT id, name FROM zones WHERE catalog_zone_id = $1 ORDER BY id", id)
+		rows, err := tx.Query(ctx, "SELECT id, name FROM zones WHERE catalog_zone_id = $1 AND view_of IS NULL ORDER BY id", id)
 		if err != nil {
 			return err
 		}
@@ -332,7 +332,7 @@ func (s *Service) reconcile(ctx context.Context, tx pgx.Tx, id uuid.UUID) (recon
 	current := map[string]owned{} // member name -> zone this catalog created
 	var o owned
 	var name string
-	rows, err := tx.Query(ctx, "SELECT id, name, catalog_member_label FROM zones WHERE catalog_zone_id = $1", id)
+	rows, err := tx.Query(ctx, "SELECT id, name, catalog_member_label FROM zones WHERE catalog_zone_id = $1 AND view_of IS NULL", id)
 	if err != nil {
 		return r, err
 	}
@@ -354,6 +354,11 @@ func (s *Service) reconcile(ctx context.Context, tx pgx.Tx, id uuid.UUID) (recon
 		case ok && o.label == m.Label:
 		case ok:
 			if err := s.Zones.DeleteZoneInTx(ctx, tx, systemActor, o.id); err != nil {
+				if errors.Is(err, zone.ErrFamilyHasViews) {
+					// Catalog members are defaults only; a family that grew views is not ours to recreate.
+					clashes = append(clashes, clash{m.Zone, m.Label, "the zone has named views and cannot be recreated by this catalog"})
+					continue
+				}
 				return r, err
 			}
 			r.Recreated = append(r.Recreated, m.Zone)
@@ -376,6 +381,10 @@ func (s *Service) reconcile(ctx context.Context, tx pgx.Tx, id uuid.UUID) (recon
 	for name, o := range current {
 		if !listed[name] {
 			if err := s.Zones.DeleteZoneInTx(ctx, tx, systemActor, o.id); err != nil {
+				if errors.Is(err, zone.ErrFamilyHasViews) {
+					clashes = append(clashes, clash{name, o.label, "the catalog no longer lists the zone, but it has named views and was kept"})
+					continue
+				}
 				return r, err
 			}
 			r.Deleted = append(r.Deleted, name)

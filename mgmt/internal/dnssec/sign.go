@@ -65,6 +65,10 @@ type Input struct {
 	NSEC3   bool
 	Cache   map[SigKey]CachedSig
 	Now     time.Time
+	// ExtraCDS are public KSKs of other views of a split family that the parent should hold; the
+	// zone publishes CDS and CDNSKEY for them next to its own (owner decision Q2). They are never
+	// published as DNSKEY and never sign. Nil for every zone outside a split family.
+	ExtraCDS []*dns.DNSKEY
 }
 
 // Output is the signed zone: Served holds every record to serve, Cache every signature in it,
@@ -152,6 +156,24 @@ func Sign(in Input) (*Output, error) {
 		ds := dnskey.ToDS(dns.SHA256)
 		if ds == nil {
 			return nil, fmt.Errorf("key %s: no DS for algorithm %d", k.ID, dnskey.Algorithm)
+		}
+		cds := ds.ToCDS()
+		cds.Hdr = hdr(origin, dns.TypeCDS, soa.Hdr.Ttl)
+		cdnskey := dnskey.ToCDNSKEY()
+		cdnskey.Hdr = hdr(origin, dns.TypeCDNSKEY, soa.Hdr.Ttl)
+		if err := z.add(cds); err != nil {
+			return nil, err
+		}
+		if err := z.add(cdnskey); err != nil {
+			return nil, err
+		}
+	}
+	for _, k := range in.ExtraCDS {
+		dnskey := *k
+		dnskey.Hdr = hdr(origin, dns.TypeDNSKEY, soa.Hdr.Ttl)
+		ds := dnskey.ToDS(dns.SHA256)
+		if ds == nil {
+			return nil, fmt.Errorf("family key tag %d: no DS for algorithm %d", dnskey.KeyTag(), dnskey.Algorithm)
 		}
 		cds := ds.ToCDS()
 		cds.Hdr = hdr(origin, dns.TypeCDS, soa.Hdr.Ttl)

@@ -37,6 +37,10 @@ type SOA struct {
 type Endpoint struct {
 	Address   string     `json:"address"`
 	TSIGKeyID *uuid.UUID `json:"tsig_key_id"`
+	// LocalAddress is the optional source address of transfers to this primary (split-DNS
+	// source binding); it needs LocalAddressNATAck because management pods are usually SNATed.
+	LocalAddress       string `json:"local_address,omitempty"`
+	LocalAddressNATAck bool   `json:"local_address_nat_ack,omitempty"`
 }
 
 // Zone is one hosted zone row.
@@ -73,7 +77,25 @@ type Zone struct {
 	ZonemdError        string
 	CatalogZoneID      *uuid.UUID // producer membership or consumer ownership
 	CatalogMemberLabel string     // consumer-created zones only
+	// Split-horizon views. A default zone has ViewOf == nil and an empty ViewName; a named view
+	// points at its default and carries the client prefixes that select it.
+	ViewOf         *uuid.UUID
+	ViewName       string
+	MatchCIDRs     []netip.Prefix
+	State          string // ZoneStateStaged | ZoneStateActive
+	ConfigRevision int64  // bumped by matcher/state changes, not by record edits
+	// BindingRevision moves with the view's transfer/NOTIFY/upstream bindings and kind; in-flight
+	// refresh and NOTIFY work pinned to an older value is stale.
+	BindingRevision int64
+	// ViewCount is the number of named views of a default zone (0 for views and single-view zones).
+	ViewCount int
 }
+
+// Zone view states. A staged view is not served until it is activated.
+const (
+	ZoneStateStaged = "staged"
+	ZoneStateActive = "active"
+)
 
 // Record is one stored resource record; Data is the RDATA in presentation form.
 type Record struct {

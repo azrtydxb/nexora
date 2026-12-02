@@ -33,6 +33,11 @@ const maxTagAttempts = 8
 
 // Enable turns signing on for primary zone zoneID and, when the zone has no keys yet, creates an
 // active KSK (its DS pending at the parent) and an active ZSK. The caller rebuilds the zone.
+//
+// Enable takes the zone's family lock (zone.LockFamilyTx; callers that lock the zone row first
+// should lock the family before it, as Service does) and refuses, with ErrAlgorithmMismatch, an
+// algorithm that differs from another signed view of the family and, with a *TrustError, a change
+// that leaves clients with a bogus or missing DS or an unacknowledged signed/unsigned mix.
 func Enable(ctx context.Context, tx pgx.Tx, box *secrets.Box, zoneID uuid.UUID, st Settings) error {
 	if !box.Configured() {
 		return secrets.ErrUnconfigured
@@ -51,6 +56,23 @@ func Enable(ctx context.Context, tx pgx.Tx, box *secrets.Box, zoneID uuid.UUID, 
 	if kind != "primary" {
 		return ErrNotPrimary
 	}
+	// Views of one family sign independently, but a split family publishes one DS union at its
+	// parent: take the family lock, then check the family's algorithm and parent trust.
+	guard, err := beginTrustGuard(ctx, tx, zoneID)
+	if err != nil {
+		return err
+	}
+	if err := checkFamilyAlgorithm(ctx, tx, zoneID, st.Algorithm); err != nil {
+		return err
+	}
+	if err := enableZone(ctx, tx, box, zoneID, st); err != nil {
+		return err
+	}
+	return guard.finish(ctx, tx)
+}
+
+// enableZone stores the settings of zoneID and creates its first keys.
+func enableZone(ctx context.Context, tx pgx.Tx, box *secrets.Box, zoneID uuid.UUID, st Settings) error {
 	_, err := tx.Exec(ctx, `INSERT INTO zone_dnssec (zone_id, enabled, algorithm, nsec_mode, key_backend, propagation_delay_seconds,
 		parent_ds_ttl_seconds, zsk_lifetime_days) VALUES ($1, true, $2, $3, $4, $5, $6, $7)
 		ON CONFLICT (zone_id) DO UPDATE SET enabled = true, algorithm = EXCLUDED.algorithm, nsec_mode = EXCLUDED.nsec_mode,
@@ -160,8 +182,21 @@ func createKey(ctx context.Context, tx pgx.Tx, box *secrets.Box, zoneID uuid.UUI
 
 // Disable turns signing off for zoneID: its keys are removed (envelopes dropped, PKCS#11 token
 // objects queued for DestroyPending, which the caller runs once the transaction committed) and
-// the signature cache is cleared. The caller rebuilds the zone unsigned.
+// the signature cache is cleared. The caller rebuilds the zone unsigned. Like Enable it takes the
+// family lock and refuses (with a *TrustError) a change that would leave unsigned clients behind a
+// DS.
 func Disable(ctx context.Context, tx pgx.Tx, zoneID uuid.UUID) error {
+	guard, err := beginTrustGuard(ctx, tx, zoneID)
+	if err != nil {
+		return err
+	}
+	if err := disableZone(ctx, tx, zoneID); err != nil {
+		return err
+	}
+	return guard.finish(ctx, tx)
+}
+
+func disableZone(ctx context.Context, tx pgx.Tx, zoneID uuid.UUID) error {
 	if _, err := tx.Exec(ctx, "UPDATE zone_dnssec SET enabled = false, next_maintenance_at = NULL WHERE zone_id = $1", zoneID); err != nil {
 		return err
 	}
