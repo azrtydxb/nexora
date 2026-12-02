@@ -609,3 +609,39 @@ Transfers leave from management pods, which are SNATed on kw.
 - Use the raw TCP peer only
 
 **Decision (2026-12-01, owner, split DNS Q1–Q13):** the recommended option for every question: per-view keys with the DS union and one algorithm per family (Q1); every view publishes the family CDS union (Q2); mixed signed/unsigned only with proof or acknowledgement (Q3); per-view TSIG required for split upstreams (Q4); no caching of recursion into split families, answered per client (Q6); enforce the target view's allow-query on CNAME hops (Q7); a per-group memory budget checked by management and the engine (Q8); the microbenchmark ratio gates the 5% criterion (Q9); named views stay out of catalog zones (Q10); proto 1400–1499 and migrations 01400–01499 (Q11); the PROXY v2 resolved client selects the view (Q13).
+
+## kw after the 2026-12-01 DNS outage: next step
+
+Status: decided 2026-12-02. Owner: "do 1 and 2, but also stay on 4 engines". The tooling gets fixed first (migration cause, rollback recreating OnDelete pods); a and b go back to the revision 58 template one at a time, after master-11 announces the VIPs again; kw stays paired on four engines. The two-engine switch and the c/d removal are cancelled.
+The two-engine deploy at sha-3d1d611 timed out because the mgmt migrate init never ran. The rollback left engines a and b (OnDelete) on the two-engine pods without the failover-pair label, which blacked out both VIPs from 23:01 to 08:34. DNS was restored by relabelling a and b. The fleet is now mixed: a and b run 3d1d611 with a hand-added label, c and d run 916846f, Helm is at revision 58, and the deploy lock is held.
+
+- Fix the deploy tool first, with no cluster change: find why mgmt never migrated, and make the rollback recreate OnDelete engine pods. A retry needs separate approval. (recommended)
+- Also restore a and b to the revision 58 template now, by deleting each pod one at a time (a brief failover per IP).
+- Stay on four engines; drop the two-engine transition for now.
+
+## kw engine b: restore it to the revision 58 template?
+
+Status: decided 2026-12-02: replace b like a (owner accepts about 17 s of .139 outage).
+Replacing engine a (pod delete, OnDelete DaemonSet) blacked out .136 for about 17 s (08:37:54 to 08:38:11): master-12 kept the L2 lease while it had no local endpoint, so traffic never failed over to engine c on master-11. Engine a is now on 916846f with dns136 and its persisted identity. Engine b still runs 3d1d611 with a hand-added dns139 label and serves correctly.
+
+- Leave b as it is until the deploy tooling is fixed. A restart of b brings it back as 916846f with its label. No disruption now. (recommended)
+- Move the .139 lease to master-11 first (policy temporarily master-11 only), replace b, then restore the policy. The lease move has its own unmeasured gap.
+- Replace b the same way as a: expect about 17 s of .139 outage.
+
+## Ship current main to kw (paired) after the rollback-safety PR?
+
+Status: decided 2026-12-02: hold all kw deploys until split DNS is finished, then ship everything together.
+kw runs sha-916846f (2026-10-25) everywhere. The fixes merged this session (#100, #68, #69, #59, #62, #67 and the kw-gated #54/#55/#56/#64/#65) are not live, because the only deploy that carried them failed and was rolled back.
+
+- After the rollback-safety PR passes CI and merges, run a paired deploy of main, with an in-cluster DNS monitor and the new post-rollback VIP check. I watch every step and stop at the first lost query. (recommended)
+- Same, but only with the owner present at a chosen time.
+- Hold all kw deploys until split DNS is finished, then ship both together.
+
+## kw deploy of the split-DNS release: accept short per-VIP blips?
+
+Status: decided 2026-12-02: deploy now, accepting short per-VIP blips; stop on any gap longer than about 30 s.
+The paired rollout replaces engines one at a time. During the 2026-12-02 manual replacement of a and b, each VIP went dark for about 17 s: the Cilium lease holder kept announcing with no local endpoint and did not fail over to master-11. The rollout's in-cluster probes cannot see this; the laptop probe can.
+
+- Deploy now, accepting about 15–20 s per VIP while the lease-holding engines roll. The laptop probe measures it, and I stop on anything longer. (recommended)
+- First add a lease hand-off to the rollout (move the VIP lease to the partner before replacing an engine), then deploy. This is a code change plus a CI cycle, about an hour.
+- Deploy at a quiet time you choose.
