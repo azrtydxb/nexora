@@ -17,6 +17,10 @@ export const zonesHelp: HelpArea = {
     "pages/ZoneRecordEditor.tsx",
     "pages/ZoneTransfersTab.tsx",
     "pages/ZoneDnssecTab.tsx",
+    "pages/ZoneViewsTab.tsx",
+    "pages/ZoneViewDialogs.tsx",
+    "pages/ZoneFamilyDnssecPanel.tsx",
+    "pages/ZoneViewErrors.tsx",
     "pages/ZoneImportExportTab.tsx",
     "pages/TsigKeysPage.tsx",
   ],
@@ -241,6 +245,80 @@ export const zonesHelp: HelpArea = {
       range: "16–64 bytes",
       topic: "zones",
       anchor: "tsig",
+    },
+    "view-name": {
+      text: "The label of the view. It appears in the Views table, the audit log and query logs.",
+      range: "1–63 lowercase letters, digits or hyphens; not “default”",
+      effect: "Unique within the zone.",
+      topic: "zones",
+      anchor: "views",
+    },
+    "view-kind": {
+      text: "A primary view holds records edited in Nexora. A secondary view copies its records from its own primaries. Views of one zone can differ in kind.",
+      default: "Primary",
+      effect: "Cannot be changed here after the view is created.",
+      topic: "zones",
+      anchor: "views",
+    },
+    "view-cidrs": {
+      text: "The client networks this view serves, one prefix per line. A query is answered from the view with the longest prefix that contains the address it came from, or from the default view when none does.",
+      range:
+        "1–128 prefixes; IPv4 or IPv6; IPv4-mapped IPv6 prefixes are refused",
+      effect:
+        "The same prefix cannot belong to two views of a zone. Overlapping prefixes of different lengths are allowed.",
+      topic: "zones",
+      anchor: "views",
+    },
+    "view-start": {
+      text: "Copy the default's records once, or start with an empty view. The copy never includes signing keys, journals, transfer credentials or update permissions, and the two views are independent afterwards.",
+      default: "Copy the default's records",
+      topic: "zones",
+      anchor: "views",
+    },
+    "view-nameservers": {
+      text: "The apex NS targets of a new empty primary view, separated by commas.",
+      topic: "zones",
+      anchor: "views",
+    },
+    "view-primaries": {
+      text: "The servers this secondary view is transferred from, as ip:port. Each view of a split zone is transferred on its own.",
+      range: "At least one primary",
+      topic: "zones",
+      anchor: "views",
+    },
+    "view-primary-key": {
+      text: "The TSIG key the transfer for this view is signed with. A secondary view of a split zone needs a key.",
+      topic: "zones",
+      anchor: "views",
+    },
+    "view-config-revision": {
+      text: "Counts changes to the view's prefixes, state and key bindings. Record edits change the DNS serial instead.",
+      topic: "zones",
+      anchor: "views",
+    },
+    "view-preview-address": {
+      text: "A client address to check. Shows the view that would serve it and whether the view's query access admits it. Nothing is sent over DNS.",
+      range:
+        "An IPv4 or IPv6 address; an IPv4-mapped IPv6 address is looked up as IPv4",
+      topic: "zones",
+      anchor: "views",
+    },
+    "view-bind-view": {
+      text: "The view a TSIG key selects when a secondary transfers with it.",
+      topic: "zones",
+      anchor: "transfers-per-view",
+    },
+    "view-bind-key": {
+      text: "The TSIG key to bind. A key binds to at most one view of a zone, so a secondary at one address can pull several views by using a key for each.",
+      topic: "zones",
+      anchor: "transfers-per-view",
+    },
+    "view-engine-group": {
+      text: "The engine group that serves the default and every view. Moving the zone moves them all together.",
+      effect:
+        "With active views, every engine of the new group must support split DNS.",
+      topic: "fleet",
+      anchor: "engine-groups",
     },
   },
 };

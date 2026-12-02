@@ -10,6 +10,57 @@ import { api, ApiError, unwrap, type Schemas } from "@/api/client";
 
 type Zone = Schemas["Zone"];
 
+type StructuredBody = Partial<
+  Schemas["ViewConflictError"] & Schemas["DnssecConflictError"]
+>;
+
+/**
+ * An ApiError that keeps the structured parts of a split-DNS or DNSSEC 409: the capability
+ * blockers (split_dns_incompatible), the trust cells (dnssec_trust) and the conflicting views
+ * (dnssec_algorithm_mismatch).
+ */
+export class StructuredApiError extends ApiError {
+  blockers: Schemas["SplitDNSBlocker"][];
+  cells: Schemas["DnssecTrustCell"][];
+  conflicts: Schemas["DnssecAlgorithmConflict"][];
+  requestedAlgorithm?: number;
+
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    body: StructuredBody,
+  ) {
+    super(status, code, message);
+    this.name = "StructuredApiError";
+    this.blockers = body.blockers ?? [];
+    this.cells = body.cells ?? [];
+    this.conflicts = body.conflicts ?? [];
+    this.requestedAlgorithm = body.requested_algorithm;
+  }
+}
+
+/** Like unwrap, but the thrown error keeps blockers, cells and conflicts. */
+function unwrapStructured<T>(r: {
+  data?: T;
+  error?: unknown;
+  response: Response;
+}): T {
+  if (!r.response.ok) {
+    const e = (r.error ?? {}) as {
+      code?: string;
+      message?: string;
+    } & StructuredBody;
+    throw new StructuredApiError(
+      r.response.status,
+      e.code ?? "http_error",
+      e.message ?? `${r.response.status} ${r.response.statusText}`,
+      e,
+    );
+  }
+  return r.data as T;
+}
+
 /** Records of one zone shown per page; "Load more" fetches the next. */
 export const recordPageSize = 200;
 
@@ -73,13 +124,16 @@ export function useUpdateZone(zoneId: string) {
 
 export function useDeleteZone() {
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (zone: Zone) =>
+  return useMutation<void, ApiError, { zone: Zone; cascade?: boolean }>({
+    mutationFn: async ({ zone, cascade }) =>
       unwrap(
         await api.DELETE("/zones/{zoneId}", {
           params: {
             path: { zoneId: zone.id },
-            query: { revision: zone.revision },
+            query: {
+              revision: zone.revision,
+              ...(cascade ? { cascade: true } : {}),
+            },
           },
         }),
       ),
@@ -261,7 +315,7 @@ function useDnssecMutation<T>(
 
 export function useUpdateZoneDnssec(zoneId: string) {
   return useDnssecMutation(zoneId, async (body: Schemas["ZoneDnssecUpdate"]) =>
-    unwrap(
+    unwrapStructured(
       await api.PUT("/zones/{zoneId}/dnssec", {
         params: { path: { zoneId } },
         body,
@@ -318,5 +372,228 @@ export function useDeleteTsigKey() {
         }),
       ),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["tsig-keys"] }),
+  });
+}
+
+// Split-horizon views. A zone family is a default zone plus named views. The calls below take the
+// default zone's ID as familyId; each view is a concrete zone with its own ID and revision.
+
+type View = Schemas["ZoneView"];
+
+/** Everything a view or binding change can move: the family's queries and the zones table. */
+const refreshFamily = (qc: QueryClient, familyId: string) =>
+  Promise.all([
+    qc.invalidateQueries({ queryKey: ["zones", familyId] }),
+    qc.invalidateQueries({ queryKey: ["zones"], exact: true }),
+  ]);
+
+export function useZoneViews(familyId: string, enabled = true) {
+  return useQuery({
+    queryKey: ["zones", familyId, "views"],
+    enabled,
+    queryFn: async () =>
+      unwrapStructured(
+        await api.GET("/zones/{zoneId}/views", {
+          params: { path: { zoneId: familyId } },
+        }),
+      ).items,
+  });
+}
+
+/**
+ * One view, fetched fresh each time it is observed: the edit dialog works from the revision the
+ * server has now, not from the list's, and a reload after a conflict refetches it.
+ */
+export function useZoneView(familyId: string, viewId: string) {
+  return useQuery({
+    queryKey: ["zones", familyId, "view", viewId],
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    queryFn: async () =>
+      unwrapStructured(
+        await api.GET("/zones/{zoneId}/views/{viewId}", {
+          params: { path: { zoneId: familyId, viewId } },
+        }),
+      ),
+  });
+}
+
+export function useCreateZoneView(familyId: string) {
+  const qc = useQueryClient();
+  return useMutation<View, StructuredApiError, Schemas["ZoneViewCreate"]>({
+    mutationFn: async (body) =>
+      unwrapStructured(
+        await api.POST("/zones/{zoneId}/views", {
+          params: { path: { zoneId: familyId } },
+          body,
+        }),
+      ),
+    onSuccess: () => refreshFamily(qc, familyId),
+  });
+}
+
+export function useUpdateZoneView(familyId: string) {
+  const qc = useQueryClient();
+  return useMutation<
+    View,
+    StructuredApiError,
+    { viewId: string; body: Schemas["ZoneViewUpdate"] }
+  >({
+    mutationFn: async ({ viewId, body }) =>
+      unwrapStructured(
+        await api.PATCH("/zones/{zoneId}/views/{viewId}", {
+          params: { path: { zoneId: familyId, viewId } },
+          body,
+        }),
+      ),
+    onSuccess: () => refreshFamily(qc, familyId),
+  });
+}
+
+export function useDeleteZoneView(familyId: string) {
+  const qc = useQueryClient();
+  return useMutation<void, StructuredApiError, View>({
+    mutationFn: async (view) =>
+      unwrapStructured(
+        await api.DELETE("/zones/{zoneId}/views/{viewId}", {
+          params: {
+            path: { zoneId: familyId, viewId: view.id },
+            query: { revision: view.revision },
+          },
+        }),
+      ),
+    onSuccess: () => refreshFamily(qc, familyId),
+  });
+}
+
+export function useActivateZoneView(familyId: string) {
+  const qc = useQueryClient();
+  return useMutation<View, StructuredApiError, View>({
+    mutationFn: async (view) =>
+      unwrapStructured(
+        await api.POST("/zones/{zoneId}/views/{viewId}/activate", {
+          params: { path: { zoneId: familyId, viewId: view.id } },
+          body: { revision: view.revision },
+        }),
+      ),
+    // A refused activation still moved nothing, but a stale revision is cured by the refetch.
+    onSettled: () => refreshFamily(qc, familyId),
+  });
+}
+
+export function usePreviewZoneView(familyId: string) {
+  return useMutation<Schemas["ZoneViewPreview"], StructuredApiError, string>({
+    mutationFn: async (address) =>
+      unwrapStructured(
+        await api.POST("/zones/{zoneId}/views/preview", {
+          params: { path: { zoneId: familyId } },
+          body: { address },
+        }),
+      ),
+  });
+}
+
+export function useZoneTransferBindings(familyId: string) {
+  return useQuery({
+    queryKey: ["zones", familyId, "transfer-bindings"],
+    queryFn: async () =>
+      unwrapStructured(
+        await api.GET("/zones/{zoneId}/transfer-bindings", {
+          params: { path: { zoneId: familyId } },
+        }),
+      ).items,
+  });
+}
+
+export function useBindZoneTransferKey(familyId: string) {
+  const qc = useQueryClient();
+  return useMutation<View, StructuredApiError, { view: View; keyId: string }>({
+    mutationFn: async ({ view, keyId }) =>
+      unwrapStructured(
+        await api.PUT("/zones/{zoneId}/views/{viewId}/transfer-keys/{keyId}", {
+          params: { path: { zoneId: familyId, viewId: view.id, keyId } },
+          body: { revision: view.revision },
+        }),
+      ),
+    onSuccess: () => refreshFamily(qc, familyId),
+  });
+}
+
+export function useUnbindZoneTransferKey(familyId: string) {
+  const qc = useQueryClient();
+  return useMutation<View, StructuredApiError, { view: View; keyId: string }>({
+    mutationFn: async ({ view, keyId }) =>
+      unwrapStructured(
+        await api.DELETE(
+          "/zones/{zoneId}/views/{viewId}/transfer-keys/{keyId}",
+          {
+            params: {
+              path: { zoneId: familyId, viewId: view.id, keyId },
+              query: { revision: view.revision },
+            },
+          },
+        ),
+      ),
+    onSuccess: () => refreshFamily(qc, familyId),
+  });
+}
+
+/** Moves the whole family to one engine group, at the default zone's revision. */
+export function useSetZoneEngineGroup(familyId: string) {
+  const qc = useQueryClient();
+  return useMutation<
+    View[],
+    StructuredApiError,
+    { revision: number; engineGroupId: string | null }
+  >({
+    mutationFn: async ({ revision, engineGroupId }) =>
+      unwrapStructured(
+        await api.PUT("/zones/{zoneId}/engine-group", {
+          params: { path: { zoneId: familyId } },
+          body: { revision, engine_group_id: engineGroupId },
+        }),
+      ).items,
+    onSuccess: () => refreshFamily(qc, familyId),
+  });
+}
+
+export function useZoneFamilyDs(familyId: string) {
+  return useQuery({
+    queryKey: ["zones", familyId, "family-ds"],
+    queryFn: async () =>
+      unwrapStructured(
+        await api.GET("/zones/{zoneId}/dnssec/family-ds", {
+          params: { path: { zoneId: familyId } },
+        }),
+      ),
+  });
+}
+
+export function useZoneDnssecTrust(familyId: string) {
+  return useQuery({
+    queryKey: ["zones", familyId, "dnssec-trust"],
+    queryFn: async () =>
+      unwrapStructured(
+        await api.GET("/zones/{zoneId}/dnssec/trust", {
+          params: { path: { zoneId: familyId } },
+        }),
+      ),
+  });
+}
+
+export function useAcknowledgeExternalParent(familyId: string) {
+  const qc = useQueryClient();
+  return useMutation<Schemas["DnssecTrust"], StructuredApiError, number>({
+    mutationFn: async (revision) =>
+      unwrapStructured(
+        await api.POST("/zones/{zoneId}/dnssec/acknowledge-external-parent", {
+          params: { path: { zoneId: familyId } },
+          body: { revision },
+        }),
+      ),
+    onSuccess: (t) => {
+      qc.setQueryData(["zones", familyId, "dnssec-trust"], t);
+      return refreshFamily(qc, familyId);
+    },
   });
 }
