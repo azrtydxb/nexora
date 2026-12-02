@@ -1275,6 +1275,16 @@ components:
       properties:
         address: { type: string, description: "ip:port" }
         tsig_key_id: { type: [string, "null"], format: uuid }
+        local_address:
+          {
+            type: string,
+            description: "Optional source IP (literal) transfers to this primary leave from (split-DNS source binding).",
+          }
+        local_address_nat_ack:
+          {
+            type: boolean,
+            description: "Required true with local_address: management pods are usually SNATed, so the binding is only honest if the operator confirms it.",
+          }
     ZoneTransfer:
       type: object
       required: [allow_cidrs]

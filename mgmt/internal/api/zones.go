@@ -17,7 +17,12 @@ import (
 func zoneEndpointsOut(eps []zone.Endpoint) []ZoneEndpoint {
 	out := make([]ZoneEndpoint, 0, len(eps))
 	for _, ep := range eps {
-		out = append(out, ZoneEndpoint{Address: ep.Address, TsigKeyId: ep.TSIGKeyID})
+		o := ZoneEndpoint{Address: ep.Address, TsigKeyId: ep.TSIGKeyID}
+		if ep.LocalAddress != "" {
+			la, ack := ep.LocalAddress, ep.LocalAddressNATAck
+			o.LocalAddress, o.LocalAddressNatAck = &la, &ack
+		}
+		out = append(out, o)
 	}
 	return out
 }
@@ -25,7 +30,14 @@ func zoneEndpointsOut(eps []zone.Endpoint) []ZoneEndpoint {
 func zoneEndpointsIn(eps []ZoneEndpoint) []zone.Endpoint {
 	out := make([]zone.Endpoint, 0, len(eps))
 	for _, ep := range eps {
-		out = append(out, zone.Endpoint{Address: ep.Address, TSIGKeyID: ep.TsigKeyId})
+		o := zone.Endpoint{Address: ep.Address, TSIGKeyID: ep.TsigKeyId}
+		if ep.LocalAddress != nil {
+			o.LocalAddress = *ep.LocalAddress
+		}
+		if ep.LocalAddressNatAck != nil {
+			o.LocalAddressNATAck = *ep.LocalAddressNatAck
+		}
+		out = append(out, o)
 	}
 	return out
 }
@@ -73,7 +85,8 @@ func zoneErr(err error) error {
 	switch {
 	case errors.Is(err, zone.ErrCatalogManaged):
 		return coded(http.StatusConflict, "catalog_managed", "%s", err.Error())
-	case errors.As(err, &zve) && (zve.Code == "invalid_zonemd" || zve.Code == "invalid_catalog_zone_id"):
+	case errors.As(err, &zve) && (zve.Code == "invalid_zonemd" || zve.Code == "invalid_catalog_zone_id" ||
+		zve.Code == "invalid_endpoint" || zve.Code == "nat_ack_required"):
 		return coded(http.StatusBadRequest, zve.Code, "%s", zve.Message)
 	}
 	return conflictErr(err)
