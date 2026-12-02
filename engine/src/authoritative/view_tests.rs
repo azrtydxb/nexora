@@ -19,10 +19,10 @@ fn w(name: &str) -> Vec<u8> {
 }
 
 /// An NZF1 full image of `origin` with SOA, NS and `extra` (owner, type, rdata) records.
-fn image(origin: &str, extra: &[(String, u16, Vec<u8>)]) -> Vec<u8> {
+fn image(origin: &str, serial: u32, extra: &[(String, u16, Vec<u8>)]) -> Vec<u8> {
     let mut soa = w(&format!("ns1.{origin}"));
     soa.extend_from_slice(&w(&format!("hostmaster.{origin}")));
-    for v in [1u32, 7200, 3600, 1209600, 300] {
+    for v in [serial, 7200, 3600, 1209600, 300] {
         soa.extend_from_slice(&v.to_be_bytes());
     }
     let mut recs: Vec<(String, u16, Vec<u8>)> = vec![
@@ -35,7 +35,7 @@ fn image(origin: &str, extra: &[(String, u16, Vec<u8>)]) -> Vec<u8> {
     let o = w(origin);
     out.extend_from_slice(&[1, 0, o.len() as u8]);
     out.extend_from_slice(&o);
-    for v in [1u32, 0, recs.len() as u32, 0] {
+    for v in [serial, 0, recs.len() as u32, 0] {
         out.extend_from_slice(&v.to_be_bytes());
     }
     for (owner, t, rdata) in &recs {
@@ -61,7 +61,7 @@ fn view(origin: &str, name: &str, cidrs: &[&str], tag: u8, cname_to: Option<&str
     if let Some(t) = cname_to {
         extra.push((format!("alias.{origin}"), T_CNAME, w(t)));
     }
-    let img = image(origin, &extra);
+    let img = image(origin, u32::from(tag), &extra);
     let mut z = Zone::from_image(&nzf::parse(&img).unwrap()).unwrap();
     let id: ZoneId = format!("{origin}{name}").into();
     z.ident = Arc::new(ViewIdent {
@@ -253,5 +253,143 @@ fn a_default_only_family_ignores_the_client() {
     let f = AtomicU64::new(0);
     for client in ["10.1.2.3", "::1", "::ffff:10.1.2.3"] {
         assert_eq!(tags(&ask(&set, client, "www.a.test.", &f)), vec![1]);
+    }
+}
+
+/// Signed SOA queries at the apex of a split family (spec S-8).
+mod signed_soa {
+    use super::*;
+    use crate::edns::Transport;
+    use crate::proto;
+    use crate::runtime::Runtime;
+    use crate::server::{FastOutcome, Shared, WorkerCtx, handle_packet};
+    use crate::tsig::sign_request;
+    use std::rc::Rc;
+
+    const XFR: &str = "xfr-key.";
+    const SHA512: &str = "sha512-key.";
+
+    /// `a.test.`: default (serial 1); `x` 10/8 (2) binds `xfr-key.` with transfer ACL
+    /// 192.0.2.0/24; `y` 10.1/16 (3) binds `sha512-key.` with transfer ACL 10.1/16.
+    fn shared(tweak: impl FnOnce(&mut Vec<Zone>)) -> Arc<Shared> {
+        let mut zones = vec![
+            view("a.test.", "", &[], 1, None),
+            view("a.test.", "x", &["10.0.0.0/8"], 2, None),
+            view("a.test.", "y", &["10.1.0.0/16"], 3, None),
+        ];
+        zones[1].transfer_bind_keys = vec![w(XFR).into()];
+        zones[1].transfer_allow = vec!["192.0.2.0/24".parse().unwrap()];
+        zones[2].transfer_bind_keys = vec![w(SHA512).into()];
+        zones[2].transfer_allow = vec!["10.1.0.0/16".parse().unwrap()];
+        tweak(&mut zones);
+        let mut rt = Runtime::initial();
+        rt.auth = Arc::new(AuthSet::from_zones(zones.into_iter().map(Arc::new).collect()).unwrap());
+        let shared = Shared::new(1);
+        shared.runtime.store(Arc::new(rt));
+        shared.auth.keyring.apply(proto::KeyMaterial {
+            tsig_keys: vec![
+                proto::TsigSecret {
+                    name: XFR.into(),
+                    algorithm: proto::TsigAlgorithm::HmacSha256 as i32,
+                    secret: (0u8..32).collect(),
+                },
+                proto::TsigSecret {
+                    name: SHA512.into(),
+                    algorithm: proto::TsigAlgorithm::HmacSha512 as i32,
+                    secret: (0u8..64).collect(),
+                },
+            ],
+        });
+        shared
+    }
+
+    /// The reply to `name`/`qtype` from `client`, signed with `key` when given.
+    fn ask(
+        shared: &Arc<Shared>,
+        client: &str,
+        key: Option<&str>,
+        name: &str,
+        qtype: RecordType,
+    ) -> Message {
+        let ctx = Rc::new(WorkerCtx::new(0, shared.clone()));
+        let rt = shared.runtime.load_full();
+        let mut m = Message::new(9, MessageType::Query, OpCode::Query);
+        m.add_query(Query::query(Name::from_ascii(name).unwrap(), qtype));
+        let mut wire = m.to_vec().unwrap();
+        if let Some(k) = key {
+            let key = shared.auth.keyring.get(&w(k)).unwrap();
+            sign_request(&mut wire, &key, crate::clock::unix_now() as u64);
+        }
+        let client = std::net::SocketAddr::new(client.parse().unwrap(), 5353);
+        let mut out = vec![0u8; 1232];
+        let FastOutcome::Reply(n) =
+            handle_packet(&ctx, &rt, &wire, client, Transport::Udp, &mut out)
+        else {
+            panic!("not answered inline")
+        };
+        Message::from_vec(&out[..n]).unwrap()
+    }
+
+    fn serial(m: &Message) -> u32 {
+        assert_eq!(m.metadata.response_code, ResponseCode::NoError);
+        match &m.answers[0].data {
+            RData::SOA(s) => s.serial,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_bound_key_selects_its_view_whatever_the_source() {
+        let s = shared(|_| {});
+        // 192.0.2.7 is in no view CIDR, so by source it is the default (serial 1).
+        let plain = ask(&s, "192.0.2.7", None, "a.test.", RecordType::SOA);
+        assert_eq!(serial(&plain), 1, "an unsigned SOA is source-selected");
+        let bound = ask(&s, "192.0.2.7", Some(XFR), "A.TEST.", RecordType::SOA);
+        assert_eq!(serial(&bound), 2, "the bound view's SOA");
+        // The other bound key, from the source of the other view.
+        let y = ask(&s, "10.1.2.3", Some(SHA512), "a.test.", RecordType::SOA);
+        assert_eq!(serial(&y), 3);
+        // From view y's own CIDR the xfr key still selects x, and x's transfer ACL refuses it.
+        let refused = ask(&s, "10.1.2.3", Some(XFR), "a.test.", RecordType::SOA);
+        assert_eq!(refused.metadata.response_code, ResponseCode::Refused);
+        assert!(refused.answers.is_empty());
+    }
+
+    #[test]
+    fn an_ambiguous_binding_is_refused_without_fallback() {
+        let s = shared(|z| z[2].transfer_bind_keys.push(w(XFR).into()));
+        let r = ask(&s, "192.0.2.7", Some(XFR), "a.test.", RecordType::SOA);
+        assert_eq!(r.metadata.response_code, ResponseCode::Refused);
+        assert!(r.answers.is_empty());
+    }
+
+    #[test]
+    fn the_bound_views_transfer_acl_applies() {
+        let s = shared(|_| {});
+        let r = ask(&s, "203.0.113.9", Some(XFR), "a.test.", RecordType::SOA);
+        assert_eq!(r.metadata.response_code, ResponseCode::Refused);
+        assert!(r.answers.is_empty(), "no default-view SOA either");
+        let s = shared(|z| z[1].transfer_key = Some(w(SHA512).into()));
+        let r = ask(&s, "192.0.2.7", Some(XFR), "a.test.", RecordType::SOA);
+        assert_eq!(
+            r.metadata.response_code,
+            ResponseCode::Refused,
+            "the view's transfer key is required"
+        );
+    }
+
+    #[test]
+    fn an_unbound_signed_soa_stays_source_selected() {
+        let s = shared(|z| z[2].transfer_bind_keys.clear());
+        // sha512 is bound nowhere: the source (10.1/16) picks y and allow-query governs.
+        let r = ask(&s, "10.1.9.9", Some(SHA512), "a.test.", RecordType::SOA);
+        assert_eq!(serial(&r), 3);
+        let d = ask(&s, "192.0.2.7", Some(SHA512), "a.test.", RecordType::SOA);
+        assert_eq!(serial(&d), 1);
+        // A non-SOA or non-apex signed query with a bound key is source-selected too.
+        let www = ask(&s, "192.0.2.7", Some(XFR), "www.a.test.", RecordType::A);
+        assert_eq!(tags(&www), vec![1]);
+        let sub = ask(&s, "192.0.2.7", Some(XFR), "only-1.a.test.", RecordType::A);
+        assert_eq!(tags(&sub), vec![1]);
     }
 }
