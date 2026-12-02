@@ -1239,6 +1239,7 @@ export interface paths {
       query?: never;
       header?: never;
       path: {
+        /** @description ID of a concrete view; the default view's ID is the default zone's ID. Keys, DS and rollovers belong to that one view. */
         zoneId: string;
       };
       cookie?: never;
@@ -1258,6 +1259,7 @@ export interface paths {
       query?: never;
       header?: never;
       path: {
+        /** @description ID of a concrete view; the default view's ID is the default zone's ID. Keys, DS and rollovers belong to that one view. */
         zoneId: string;
       };
       cookie?: never;
@@ -1277,6 +1279,7 @@ export interface paths {
       query?: never;
       header?: never;
       path: {
+        /** @description ID of a concrete view; the default view's ID is the default zone's ID. Keys, DS and rollovers belong to that one view. */
         zoneId: string;
       };
       cookie?: never;
@@ -1285,6 +1288,66 @@ export interface paths {
     put?: never;
     /** @description Confirms that the parent publishes the DS of an active KSK whose DS is pending; CDS/CDNSKEY are withdrawn and an older KSK is removed after the parent DS TTL. */
     post: operations["confirmZoneKskDs"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/zones/{zoneId}/dnssec/family-ds": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The default zone's ID (a view ID is refused with not_a_family). */
+        zoneId: string;
+      };
+      cookie?: never;
+    };
+    /** @description The DS state of the whole family, what the parent should hold now (the union of every signed view's pending and active KSKs), per view pending/active/retiring entries and the warning counts. */
+    get: operations["getZoneFamilyDs"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/zones/{zoneId}/dnssec/trust": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The default zone's ID (a view ID is refused with not_a_family). */
+        zoneId: string;
+      };
+      cookie?: never;
+    };
+    /** @description The parent trust report of the family. Kind and acknowledgement of the parent delegation, and the cells (parent view x child view) with their class, reason and example client networks. */
+    get: operations["getZoneDnssecTrust"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/zones/{zoneId}/dnssec/acknowledge-external-parent": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The default zone's ID (a view ID is refused with not_a_family). */
+        zoneId: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Records that the operator verified the delegation of the family's external parent for every resolver context, which lets signed and unsigned views coexist below it. Audited. */
+    post: operations["acknowledgeZoneExternalParent"];
     delete?: never;
     options?: never;
     head?: never;
@@ -2891,6 +2954,123 @@ export interface components {
       code: string;
       message: string;
       blockers?: components["schemas"]["SplitDNSBlocker"][];
+    };
+    /** @description A 409 of a DNSSEC change. dnssec_algorithm_mismatch names the other signed views and their algorithm (conflicts); dnssec_trust lists the blocking cells; dnssec_external_parent_unacknowledged needs acknowledgeZoneExternalParent first; parent_hosted refuses an acknowledgement. */
+    DnssecConflictError: {
+      code: string;
+      message: string;
+      requested_algorithm?: number;
+      conflicts?: components["schemas"]["DnssecAlgorithmConflict"][];
+      cells?: components["schemas"]["DnssecTrustCell"][];
+    };
+    DnssecAlgorithmConflict: {
+      /** @description 'default view' or 'view <name>'. */
+      view: string;
+      algorithm: number;
+    };
+    FamilyDSEntry: {
+      /** Format: uuid */
+      view_id: string;
+      /** @description 'default' for the default view. */
+      view_name: string;
+      /** Format: uuid */
+      key_id: string;
+      key_tag: number;
+      algorithm: number;
+      /** @enum {string} */
+      status: "pending" | "active" | "retiring";
+      /** @description DS (SHA-256), presentation form. */
+      ds: string;
+    };
+    FamilyDSView: {
+      /** Format: uuid */
+      view_id: string;
+      /** @description 'default' for the default view. */
+      view_name: string;
+      /** @enum {string} */
+      state: "active" | "staged";
+      signed: boolean;
+      pending: components["schemas"]["FamilyDSEntry"][];
+      active: components["schemas"]["FamilyDSEntry"][];
+      retiring: components["schemas"]["FamilyDSEntry"][];
+    };
+    FamilyDS: {
+      /** Format: uuid */
+      family_id: string;
+      name: string;
+      /** @description The family's one algorithm; 0 when no view is signed. */
+      algorithm: number;
+      views: components["schemas"]["FamilyDSView"][];
+      /** @description The DS union the parent should hold now (pending and active keys of every signed view). */
+      desired: string[];
+      count: number;
+      /** @description count plus the DS of retiring keys the parent still holds during a rollover. */
+      count_with_retiring: number;
+      threshold: number;
+      /** @description count exceeds threshold. */
+      warn: boolean;
+      /** @description count_with_retiring exceeds threshold. */
+      warn_transition: boolean;
+    };
+    DnssecTrustCell: {
+      /** Format: uuid */
+      parent_family_id: string;
+      /** Format: uuid */
+      child_family_id: string;
+      parent_name: string;
+      child_name: string;
+      /** Format: uuid */
+      parent_view_id: string;
+      /** Format: uuid */
+      child_view_id: string;
+      /** @description 'default' or the view name. */
+      parent_view: string;
+      /** @description 'default' or the view name. */
+      child_view: string;
+      /** @enum {string} */
+      class: "ok" | "missing_ds" | "bogus" | "insecure_consistent" | "unknown";
+      reason: string;
+      /** @description At most eight prefixes of the cell. */
+      example_cidrs: string[];
+      cidr_count: number;
+    };
+    DnssecParentTrust: {
+      /** @enum {string} */
+      kind: "hosted" | "external" | "none";
+      /**
+       * Format: uuid
+       * @description The hosted parent's default zone.
+       */
+      zone_id?: string | null;
+      /** @description The hosted parent's name. */
+      name?: string | null;
+      acknowledged: boolean;
+      acknowledged_by?: string | null;
+      /** Format: date-time */
+      acknowledged_at?: string | null;
+      /**
+       * Format: int64
+       * @description Default-zone revision the operator saw.
+       */
+      ack_revision: number;
+    };
+    DnssecTrust: {
+      /** Format: uuid */
+      family_id: string;
+      name: string;
+      parent: components["schemas"]["DnssecParentTrust"];
+      /** @description Active primary views differ in being signed. */
+      mixed: boolean;
+      /** @enum {string} */
+      status:
+        | "consistent"
+        | "inconsistent"
+        | "unknown_until_acknowledged"
+        | "acknowledged"
+        | "not_required";
+      cells: components["schemas"]["DnssecTrustCell"][];
+      /** @description The cells a change must not create. */
+      blocking: components["schemas"]["DnssecTrustCell"][];
     };
     ZoneCreate: {
       /**
@@ -6867,6 +7047,7 @@ export interface operations {
       query?: never;
       header?: never;
       path: {
+        /** @description ID of a concrete view; the default view's ID is the default zone's ID. Keys, DS and rollovers belong to that one view. */
         zoneId: string;
       };
       cookie?: never;
@@ -6890,6 +7071,7 @@ export interface operations {
       query?: never;
       header?: never;
       path: {
+        /** @description ID of a concrete view; the default view's ID is the default zone's ID. Keys, DS and rollovers belong to that one view. */
         zoneId: string;
       };
       cookie?: never;
@@ -6911,7 +7093,15 @@ export interface operations {
       };
       400: components["responses"]["Error"];
       404: components["responses"]["Error"];
-      409: components["responses"]["Error"];
+      /** @description Conflict. A stale revision (conflict), dnssec_algorithm_mismatch (another signed view uses a different algorithm; conflicts names it), dnssec_trust (cells lists the bogus or missing-DS cells the change would create) or dnssec_external_parent_unacknowledged. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DnssecConflictError"];
+        };
+      };
       422: components["responses"]["Error"];
       503: components["responses"]["Error"];
     };
@@ -6921,6 +7111,7 @@ export interface operations {
       query?: never;
       header?: never;
       path: {
+        /** @description ID of a concrete view; the default view's ID is the default zone's ID. Keys, DS and rollovers belong to that one view. */
         zoneId: string;
       };
       cookie?: never;
@@ -6952,6 +7143,7 @@ export interface operations {
       query?: never;
       header?: never;
       path: {
+        /** @description ID of a concrete view; the default view's ID is the default zone's ID. Keys, DS and rollovers belong to that one view. */
         zoneId: string;
       };
       cookie?: never;
@@ -6974,6 +7166,94 @@ export interface operations {
       400: components["responses"]["Error"];
       404: components["responses"]["Error"];
       422: components["responses"]["Error"];
+    };
+  };
+  getZoneFamilyDs: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The default zone's ID (a view ID is refused with not_a_family). */
+        zoneId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The family DS summary. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FamilyDS"];
+        };
+      };
+      400: components["responses"]["Error"];
+      404: components["responses"]["Error"];
+    };
+  };
+  getZoneDnssecTrust: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The default zone's ID (a view ID is refused with not_a_family). */
+        zoneId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The trust report. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DnssecTrust"];
+        };
+      };
+      400: components["responses"]["Error"];
+      404: components["responses"]["Error"];
+    };
+  };
+  acknowledgeZoneExternalParent: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The default zone's ID (a view ID is refused with not_a_family). */
+        zoneId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ZoneRevisionBody"];
+      };
+    };
+    responses: {
+      /** @description Acknowledged; the updated trust report. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DnssecTrust"];
+        };
+      };
+      400: components["responses"]["Error"];
+      404: components["responses"]["Error"];
+      /** @description Conflict. A stale revision (conflict), or parent_hosted for a parent Nexora serves. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DnssecConflictError"];
+        };
+      };
     };
   };
   listTsigKeys: {
