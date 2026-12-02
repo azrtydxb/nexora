@@ -98,6 +98,11 @@ func resolveRecordNames(ctx context.Context, q store.PolicyQuerier, cat *catalog
 				IsThreat   bool      `json:"is_threat"`
 			}{Categories: v.Categories, CheckedAt: v.CheckedAt, Confidence: float32(v.Confidence), IsThreat: v.IsThreat}
 		}
+		out[i].ZoneId, out[i].ZoneFamilyId, out[i].ViewName = optStr(r.ZoneID), optStr(r.ZoneFamilyID), optStr(r.ViewName)
+		if r.ConfigRevision != 0 {
+			rev := r.ConfigRevision
+			out[i].ConfigRevision = &rev
+		}
 		if r.Source == string(QueryLogRecordSourceRewrite) {
 			out[i].RewriteAnswer = answers[rewriteKey{r.Rule, r.PolicyGroupID}]
 		}
@@ -155,4 +160,12 @@ func rewriteAnswers(ctx context.Context, q store.PolicyQuerier, names, groups []
 		return nil, store.MapError(err)
 	}
 	return out, nil
+}
+
+// optStr is a pointer to s, or nil for the empty string (the field is omitted).
+func optStr(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }

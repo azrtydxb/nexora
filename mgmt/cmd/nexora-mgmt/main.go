@@ -546,13 +546,18 @@ func splitDNSGate(ctx context.Context, tx pgx.Tx, engineGroupID *uuid.UUID) ([]z
 }
 
 // activationTrust adapts dnssec.CheckActivationTrust to the zone service: a trust refusal
-// becomes zone.ErrDNSSECTrust (API 409 dnssec_trust) carrying the offending cells; any other
-// failure stays an internal error.
+// becomes a zone.ErrDNSSECTrust conflict (API 409 dnssec_trust) that unwraps to the original
+// error, so the API still finds the offending cells; any other failure stays an internal error.
 func activationTrust(ctx context.Context, tx pgx.Tx, viewID uuid.UUID) error {
-	err := dnssec.CheckActivationTrust(ctx, tx, viewID)
+	return trustConflict(dnssec.CheckActivationTrust(ctx, tx, viewID))
+}
+
+// trustConflict is activationTrust's error mapping: a trust refusal becomes the conflict, other
+// errors (and nil) pass through.
+func trustConflict(err error) error {
 	var trust *dnssec.TrustError
 	if errors.As(err, &trust) || errors.Is(err, dnssec.ErrTrustCells) || errors.Is(err, dnssec.ErrMixedUnacknowledged) {
-		return &zone.ConflictError{Code: zone.ErrDNSSECTrust.Code, Message: err.Error()}
+		return &zone.ConflictError{Code: zone.ErrDNSSECTrust.Code, Message: err.Error(), Cause: err}
 	}
 	return err
 }

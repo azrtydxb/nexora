@@ -2323,6 +2323,17 @@ export interface components {
       rpz_action: string;
       rewrite_answer: string;
       upstreams_raced: number;
+      /** @description The zone (view) that answered or refused an authoritative query; omitted for recursive queries. */
+      zone_id?: string;
+      /** @description The default zone of the answering view's family; omitted when there is no zone. */
+      zone_family_id?: string;
+      /** @description The answering view; 'default' for the default view. Omitted when there is no zone. */
+      view_name?: string;
+      /**
+       * Format: int64
+       * @description The answering view's configuration revision; omitted when there is no zone.
+       */
+      config_revision?: number;
       /** @description The cached AI threat verdict for the name; null when none is cached or AI is off. */
       threat: {
         is_threat: boolean;
@@ -5337,6 +5348,12 @@ export interface operations {
         )[];
         list_id?: string[];
         policy_group?: string[];
+        /** @description Only authoritative queries answered by these zone (view) IDs. */
+        zone_id?: string[];
+        /** @description Only authoritative queries answered by views of these zone families (the default zone's ID). */
+        family_id?: string[];
+        /** @description Only authoritative queries answered by these views; 'default' is the default view. */
+        view?: string[];
         engine_id?: string[];
         limit?: number;
         cursor?: string;
@@ -6701,13 +6718,15 @@ export interface operations {
       };
       400: components["responses"]["Error"];
       404: components["responses"]["Error"];
-      /** @description Conflict. A stale revision, or a split-DNS rule such as duplicate_prefix, too_many_views, view_not_ready or split_dns_incompatible (with blockers). */
+      /** @description Conflict. A stale revision, or a split-DNS rule such as duplicate_prefix, too_many_views, view_not_ready or split_dns_incompatible (with blockers). A DNSSEC trust refusal (dnssec_trust, with cells, or dnssec_external_parent_unacknowledged) has the DnssecConflictError body of updateZoneDnssec. */
       409: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["ViewConflictError"];
+          "application/json":
+            | components["schemas"]["ViewConflictError"]
+            | components["schemas"]["DnssecConflictError"];
         };
       };
     };

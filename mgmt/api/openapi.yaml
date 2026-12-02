@@ -681,6 +681,27 @@ components:
         rpz_action: { type: string }
         rewrite_answer: { type: string }
         upstreams_raced: { type: integer }
+        zone_id:
+          {
+            type: string,
+            description: "The zone (view) that answered or refused an authoritative query; omitted for recursive queries.",
+          }
+        zone_family_id:
+          {
+            type: string,
+            description: "The default zone of the answering view's family; omitted when there is no zone.",
+          }
+        view_name:
+          {
+            type: string,
+            description: "The answering view; 'default' for the default view. Omitted when there is no zone.",
+          }
+        config_revision:
+          {
+            type: integer,
+            format: int64,
+            description: "The answering view's configuration revision; omitted when there is no zone.",
+          }
         threat:
           type: [object, "null"]
           description: The cached AI threat verdict for the name; null when none is cached or AI is off.
@@ -4613,6 +4634,30 @@ paths:
               },
           }
         - {
+            name: zone_id,
+            in: query,
+            description: "Only authoritative queries answered by these zone (view) IDs.",
+            style: form,
+            explode: true,
+            schema: { type: array, maxItems: 32, items: { type: string } },
+          }
+        - {
+            name: family_id,
+            in: query,
+            description: "Only authoritative queries answered by views of these zone families (the default zone's ID).",
+            style: form,
+            explode: true,
+            schema: { type: array, maxItems: 32, items: { type: string } },
+          }
+        - {
+            name: view,
+            in: query,
+            description: "Only authoritative queries answered by these views; 'default' is the default view.",
+            style: form,
+            explode: true,
+            schema: { type: array, maxItems: 32, items: { type: string } },
+          }
+        - {
             name: engine_id,
             in: query,
             style: form,
@@ -5509,10 +5554,13 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409":
-          description: Conflict. A stale revision, or a split-DNS rule such as duplicate_prefix, too_many_views, view_not_ready or split_dns_incompatible (with blockers).
+          description: Conflict. A stale revision, or a split-DNS rule such as duplicate_prefix, too_many_views, view_not_ready or split_dns_incompatible (with blockers). A DNSSEC trust refusal (dnssec_trust, with cells, or dnssec_external_parent_unacknowledged) has the DnssecConflictError body of updateZoneDnssec.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/ViewConflictError" }
+              schema:
+                oneOf:
+                  - { $ref: "#/components/schemas/ViewConflictError" }
+                  - { $ref: "#/components/schemas/DnssecConflictError" }
   /zones/{zoneId}/views/{viewId}/transfer-keys/{keyId}:
     parameters:
       - {
