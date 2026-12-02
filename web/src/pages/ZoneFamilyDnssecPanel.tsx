@@ -50,7 +50,10 @@ export function ZoneFamilyDnssecPanel({ zone }: { zone: Zone }) {
   const t = trust.data;
 
   return (
-    <section aria-label="Family DNSSEC" className="grid gap-4">
+    <section
+      aria-label="Family DNSSEC"
+      className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4"
+    >
       <div>
         <h2 className="mb-1 text-sm font-semibold">
           DNSSEC across the views of {zone.name}

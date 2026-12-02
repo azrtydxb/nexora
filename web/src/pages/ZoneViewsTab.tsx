@@ -100,7 +100,7 @@ export function ZoneViewsTab({ zone }: { zone: Zone }) {
   const deleteView = byId(deleting);
 
   return (
-    <div className="grid gap-6">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6">
       <section aria-label="Views">
         <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
           <div>

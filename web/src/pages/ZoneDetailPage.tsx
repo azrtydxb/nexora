@@ -100,13 +100,15 @@ export function ZoneDetailPage() {
           </div>
           <ZoneZonemdCard key={z.id} zone={z} />
           <Tabs defaultValue="records">
-            <TabsList>
-              <TabsTrigger value="records">Records</TabsTrigger>
-              {!isView && <TabsTrigger value="views">Views</TabsTrigger>}
-              <TabsTrigger value="transfers">Transfers</TabsTrigger>
-              <TabsTrigger value="dnssec">DNSSEC</TabsTrigger>
-              <TabsTrigger value="import-export">Import/Export</TabsTrigger>
-            </TabsList>
+            <div className="max-w-full overflow-x-auto">
+              <TabsList>
+                <TabsTrigger value="records">Records</TabsTrigger>
+                {!isView && <TabsTrigger value="views">Views</TabsTrigger>}
+                <TabsTrigger value="transfers">Transfers</TabsTrigger>
+                <TabsTrigger value="dnssec">DNSSEC</TabsTrigger>
+                <TabsTrigger value="import-export">Import/Export</TabsTrigger>
+              </TabsList>
+            </div>
             <TabsContent value="records" className="mt-4">
               <ZoneRecordsTab zone={z} />
             </TabsContent>

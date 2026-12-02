@@ -406,7 +406,7 @@ export function useZoneViews(familyId: string, enabled = true) {
  */
 export function useZoneView(familyId: string, viewId: string) {
   return useQuery({
-    queryKey: ["zones", familyId, "view", viewId],
+    queryKey: ["zone-view", familyId, viewId],
     gcTime: 0,
     refetchOnWindowFocus: false,
     queryFn: async () =>
