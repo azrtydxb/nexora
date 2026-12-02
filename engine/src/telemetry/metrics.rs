@@ -134,6 +134,9 @@ pub struct AuthCounters {
     /// Queries for a split family whose view could not be served: the selected view was
     /// unavailable or the family could not select one. Incremented by the authoritative stage.
     pub view_select_failures: AtomicU64,
+    /// DO queries answered SERVFAIL because a signed view's RRSIGs had expired (cause separate
+    /// from `view_select_failures`, which covers unavailable or expired-SOA views only).
+    pub signature_expired: AtomicU64,
 }
 
 impl WorkerCounters {
@@ -848,6 +851,11 @@ impl Metrics {
             "nexora_auth_view_select_failures",
             "Authoritative queries that failed closed because the selected zone view could not be served",
             ConstCounter::new(self.auth.view_select_failures.load(Ordering::Relaxed)),
+        );
+        reg.register(
+            "nexora_auth_signature_expired",
+            "DNSSEC-OK authoritative queries answered SERVFAIL because the signed zone view's signatures expired",
+            ConstCounter::new(self.auth.signature_expired.load(Ordering::Relaxed)),
         );
         let loads = Family::<Labels, PromCounter>::default();
         for (kind, c) in AUTH_LOAD_KINDS.iter().zip(&self.auth.loads) {

@@ -301,6 +301,51 @@ fn set_of(z: Zone) -> AuthSet {
     AuthSet::from_zones(vec![Arc::new(z)]).unwrap()
 }
 
+/// Asks with DO set, counting into the two failure counters (select failures, expired sigs).
+fn ask_counted(set: &AuthSet, name: &str, dnssec_ok: bool) -> (ResponseCode, u64, u64) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    let mut m = Message::new(9, MessageType::Query, OpCode::Query);
+    m.add_query(Query::query(Name::from_ascii(name).unwrap(), RecordType::A));
+    let mut e = Edns::new();
+    e.set_dnssec_ok(dnssec_ok);
+    e.set_max_payload(4096);
+    m.set_edns(e);
+    let b = m.to_vec().unwrap();
+    let q = Question::parse(&b).unwrap();
+    let (sel, exp) = (AtomicU64::new(0), AtomicU64::new(0));
+    let mut limits = Limits::new(16384, false, std::net::Ipv4Addr::LOCALHOST.into());
+    limits.select_failures = Some(&sel);
+    limits.sig_expired = Some(&exp);
+    let mut out = vec![0u8; 65535];
+    let Served::Done(n) = respond(set, &q, &mut out, limits) else {
+        panic!("not hosted")
+    };
+    let rc = Message::from_vec(&out[..n]).unwrap().metadata.response_code;
+    (rc, sel.load(Ordering::Relaxed), exp.load(Ordering::Relaxed))
+}
+
+#[test]
+fn expired_signatures_count_as_signature_expired_not_select_failure() {
+    let now = crate::clock::unix_now() as u32;
+    let expired = set_of(zone_expiring_at(NSEC, now - 3600, None));
+    assert_eq!(
+        ask_counted(&expired, "www.example.test.", true),
+        (ResponseCode::ServFail, 0, 1)
+    );
+    // Without DO nothing is refused and nothing is counted.
+    assert_eq!(
+        ask_counted(&expired, "www.example.test.", false),
+        (ResponseCode::NoError, 0, 0)
+    );
+    // An unavailable signed view is a select failure only, even with DO set.
+    let mut z = zone_expiring_at(NSEC, now - 3600, None);
+    z.unavailable = true;
+    assert_eq!(
+        ask_counted(&set_of(z), "www.example.test.", true),
+        (ResponseCode::ServFail, 1, 0)
+    );
+}
+
 #[test]
 fn expired_signatures_answer_servfail_to_do_queries_only() {
     let now = crate::clock::unix_now() as u32;

@@ -2260,6 +2260,7 @@ A bound key selects only its view, and that view's transfer ACL still applies. A
 ### Troubleshooting
 
 - **Clients get SERVFAIL for one view.** Check `nexora_auth_view_select_failures`. A non-zero rate means a selected view is unavailable or expired. For a secondary view, check its `loaded` flag, its refresh status and its SOA expiry. An expired view stays SERVFAIL until a transfer succeeds. Healthy siblings are not affected.
+- **DNSSEC clients get SERVFAIL from a signed view.** Check `nexora_auth_signature_expired_total`. A non-zero rate means the view's RRSIGs have expired and DO queries fail closed; re-sign the zone. It is counted separately from `nexora_auth_view_select_failures`, which covers unavailable or expired-SOA views only.
 - **Clients get the default when they should get a named view.** Check that the view is `active`, not `staged`. Confirm the client's source address with the preview endpoint. A client behind a recursive resolver, NAT or proxy appears as the resolver's address. Remember that ECS and `X-Forwarded-For` are not used.
 - **Activation refused with `split_dns_incompatible`.** Read the blocker list. Upgrade the listed engines or management instances, or wait for a disconnected one to reconnect.
 - **Activation refused with `dnssec_trust`.** Read the bogus or missing cells. Publish the missing DS, or leave the view staged.

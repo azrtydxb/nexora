@@ -32,6 +32,10 @@ pub struct Limits<'a> {
     pub default_acl: Option<&'a Acl>,
     /// Counts selected views that must answer SERVFAIL (spec S-9).
     pub select_failures: Option<&'a AtomicU64>,
+    /// Counts DO answers refused with SERVFAIL because a signed view's signatures expired.
+    /// Disjoint from `select_failures`: an unavailable view is decided first and never reaches
+    /// the signature check.
+    pub sig_expired: Option<&'a AtomicU64>,
 }
 
 impl Limits<'_> {
@@ -43,6 +47,13 @@ impl Limits<'_> {
             client,
             default_acl: None,
             select_failures: None,
+            sig_expired: None,
+        }
+    }
+
+    fn sig_expired(&self) {
+        if let Some(c) = self.sig_expired {
+            c.fetch_add(1, Ordering::Relaxed);
         }
     }
 
@@ -141,6 +152,7 @@ pub fn respond_in(
     // A DNSSEC answer needs valid signatures: expired ones answer SERVFAIL, they are never
     // stripped to make the view look unsigned.
     if do_bit && first_zone.sigs_expired() {
+        limits.sig_expired();
         return Served::Done(w.finish(RCODE_SERVFAIL, false, ra));
     }
 
@@ -195,6 +207,7 @@ pub fn respond_in(
                     return Served::Done(w.finish(RCODE_SERVFAIL, false, ra));
                 }
                 if do_bit && z.sigs_expired() {
+                    limits.sig_expired();
                     w.reset();
                     return Served::Done(w.finish(RCODE_SERVFAIL, false, ra));
                 }
