@@ -668,3 +668,11 @@ Proving #64 on kw needs forwarding. Forward mode sends every uncached LAN lookup
 - Switch to forward, verify races on the live fleet, and keep forward. (recommended if you are fine forwarding to public resolvers)
 - Switch to forward for a short proof, then back to recursive.
 - Stay recursive; #64 stays proven by CI only.
+
+## URLhaus source: keyless mirror or abuse.ch Auth-Key? (#116)
+
+Status: decided 2026-12-02: keep the urlhaus-filter mirror.
+abuse.ch requires an Auth-Key for file exports since 2026-10-21; the old host-file URL returns HTTP 410. The catalog `urlhaus` source now fetches https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-hosts.txt (same URLhaus data, refreshed every 12 hours, popular domains removed). The non-commercial flag and notice stay.
+
+- Keep the keyless urlhaus-filter mirror. (recommended)
+- Fetch directly from abuse.ch with a free Auth-Key held in a Kubernetes Secret; needs per-source credentials in the catalog.
