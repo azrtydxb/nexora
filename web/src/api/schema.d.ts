@@ -2730,6 +2730,10 @@ export interface components {
       address: string;
       /** Format: uuid */
       tsig_key_id?: string | null;
+      /** @description Optional source IP (literal) transfers to this primary leave from (split-DNS source binding). */
+      local_address?: string;
+      /** @description Required true with local_address: management pods are usually SNATed, so the binding is only honest if the operator confirms it. */
+      local_address_nat_ack?: boolean;
     };
     ZoneTransfer: {
       /** @description Clients allowed to transfer the zone; empty refuses transfers. */
