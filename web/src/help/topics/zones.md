@@ -67,6 +67,32 @@ listed with their line numbers.
 Export downloads the zone as a BIND master file with its SOA and every record, for backups or for
 moving a zone to another server.
 
+## Views
+
+A zone can answer different clients with different records, for example private addresses for the office network and public ones for everyone else. The zone's **Views** tab lists the **default view** and any named views. Each view is a complete zone of its own, with its own records, serial, signing keys and transfers; a view never inherits a record from another. Open a view from the table to edit its records, transfers and DNSSEC like any other zone.
+
+A query is answered from the view whose client prefix is the longest match for the address the query arrived from. A client that matches no named view gets the default view, so the default is the one every unlisted client can see: do not put private answers in it. If the selected view's query access refuses the client, the answer is REFUSED and no other view is tried; a view that is unavailable answers SERVFAIL instead of falling back to the default.
+
+Selection uses the address of the connection or datagram, never a header or EDNS client subnet. A recursive resolver, NAT or proxy shared by clients of different views hides the real client: they all get the view of that address. A validating resolver must reach a zone's views from one source address each, because a resolver that mixes the DNSKEY of one view with the signatures of another can fail validation.
+
+**New view** takes a name, one client prefix per line, a kind, and either a one-time copy of the default's records or an empty start. Prefixes are written as `192.168.10.0/24` or `fd20::/48`; IPv4-mapped IPv6 prefixes are refused, and a prefix can belong to one view only. A new view is **staged**: its clients keep getting the default until you **Activate** it. Activation is refused while any engine in the zone's engine group, or any management instance, does not support split DNS yet, and the refusal lists those engines and what they lack; upgrade them first. It is also refused when it would break DNSSEC validation for some clients (see below). A secondary view is **unavailable** until its first transfer completes, and clients of an unavailable view get SERVFAIL.
+
+**Source preview** takes a client address and shows the view that would serve it, the prefix that matched and whether the view's query access admits it. It reads the saved configuration and sends no DNS query.
+
+Deleting a view sends its clients to the next view that matches them, or to the default. Deleting a zone that has views asks you to confirm deleting every view together with it. The default view cannot be deleted on its own. When two people change a view at once, the second save is refused and offers a reload.
+
+The **engine group** belongs to the whole zone: moving it moves the default and every view.
+
+### Transfers per view
+
+A secondary that pulls several views from one address cannot be told apart by its address. Bind a TSIG key to each view: a transfer signed with a bound key receives only that view, and the view's own transfer networks still apply. A key binds to at most one view of a zone. Ordinary queries signed with a transfer key are still answered by source address.
+
+### Views and DNSSEC
+
+Each signed view has its own keys, and all signed views of a zone use one algorithm. Enabling signing on a view with a different algorithm is refused and names the views already signed. The parent zone needs a DS record for every signed view's key. The DNSSEC tab of the default zone shows the DS set to publish, per view, and warns when it holds more DS records than many registrars accept. During a key rollover the parent also holds the DS of retiring keys.
+
+The trust report compares each parent view with each child view. A signed child below an unsigned or mismatched parent view, or an unsigned child below a secure delegation, fails validation for the clients in that cell and blocks activation. When the parent zone is not hosted in Nexora, it cannot check the delegation: an operator confirms it with **Acknowledge external parent**, which is recorded with the name and time. Nexora never changes a parent outside itself.
+
 ## ZONEMD
 
 Primary zones can generate an RFC 8976 SHA-384 SIMPLE digest on every rebuild, including signed zones. Generation starts off. Secondary verification defaults to **If present**: missing digests are allowed but bad digests are rejected. **Required** also rejects a missing digest; **Off** skips verification. Failures retain the last good copy, subject to normal expiry. The status and error describe the last check; **Not checked** is not success. ZONEMD checks zone integrity, not publisher identity or DNSSEC trust.
