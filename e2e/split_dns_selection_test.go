@@ -204,7 +204,6 @@ func TestSplitDNSViewLifecycle(t *testing.T) {
 // family is followed with the same client identity, so each client gets the target family's own
 // view for it.
 func TestSplitDNSCNAMEReselect(t *testing.T) {
-	t.Skip(splitBesidePlainBug)
 	e := startSplitEnv(t, "cname-1")
 	api, eng := e.api, e.engines[0]
 	const app, tgt = "app.cn.test.", "tgt.test."
@@ -312,7 +311,6 @@ const splitBesidePlainBug = "product bug (U7 snapshot builder / U6 engine loader
 // an active view hosted next to an unrelated plain zone must be applied by the engine and serve
 // both.
 func TestSplitDNSSplitBesidePlainZone(t *testing.T) {
-	t.Skip(splitBesidePlainBug)
 	e := startSplitEnv(t, "beside-1")
 	api, eng := e.api, e.engines[0]
 	const plain, split = "plain-neighbour.test.", "split-neighbour.test."

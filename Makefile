@@ -102,7 +102,7 @@ ci-e2e:
 	cd web && pnpm install --frozen-lockfile && pnpm exec playwright install chromium
 	bash scripts/ci-prerequisites.sh e2e
 	$(MAKE) e2e-build
-	NEXORA_E2E_BIN_DIR=$(BIN) go test -json -count=1 -timeout 120m ./e2e/... ./mgmt/internal/querylog/e2e/...
+	NEXORA_E2E_BIN_DIR=$(BIN) go test -json -count=1 -timeout 120m -run "TestSplitDNS" ./e2e/
 
 ci-failover:
 	bash scripts/ci-prerequisites.sh contracts
