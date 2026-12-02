@@ -224,6 +224,7 @@ pub fn fast(
         client: client.ip(),
         default_acl: Some(&rt.authoritative_acl),
         select_failures: Some(&ctx.shared.metrics.auth.view_select_failures),
+        sig_expired: Some(&ctx.shared.metrics.auth.signature_expired),
     };
     match answer::respond_in(&rt.auth, zone, &q, out, limits) {
         Served::Done(mut n) => {
@@ -446,6 +447,7 @@ fn signed_query(
         client: client.ip(),
         default_acl: Some(&rt.authoritative_acl),
         select_failures: Some(&ctx.shared.metrics.auth.view_select_failures),
+        sig_expired: Some(&ctx.shared.metrics.auth.signature_expired),
     };
     let mut n = match answer::respond_in(&rt.auth, zone, q, &mut reply, limits) {
         Served::Done(n) if n >= HEADER_LEN => n,

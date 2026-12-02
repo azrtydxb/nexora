@@ -256,6 +256,29 @@ fn a_default_only_family_ignores_the_client() {
     }
 }
 
+#[test]
+fn an_unavailable_view_never_counts_a_signature_expiry() {
+    let set = two_families(|z| z[1].unavailable = true);
+    let (sel, exp) = (AtomicU64::new(0), AtomicU64::new(0));
+    let mut m = Message::new(7, MessageType::Query, OpCode::Query);
+    m.add_query(Query::query(
+        Name::from_ascii("www.a.test.").unwrap(),
+        RecordType::A,
+    ));
+    let bytes = m.to_vec().unwrap();
+    let q = Question::parse(&bytes).unwrap();
+    let mut out = vec![0u8; 4096];
+    let mut limits = Limits::new(4096, false, "10.9.9.9".parse::<IpAddr>().unwrap());
+    limits.select_failures = Some(&sel);
+    limits.sig_expired = Some(&exp);
+    assert!(matches!(
+        respond(&set, &q, &mut out, limits),
+        Served::Done(_)
+    ));
+    assert_eq!(sel.load(Ordering::Relaxed), 1);
+    assert_eq!(exp.load(Ordering::Relaxed), 0);
+}
+
 /// Signed SOA queries at the apex of a split family (spec S-8).
 mod signed_soa {
     use super::*;

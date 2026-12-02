@@ -172,6 +172,7 @@ fn pass(c: &Config, acl: &Acl, packet: &[u8]) -> f64 {
             client,
             default_acl: Some(acl),
             select_failures: None,
+            sig_expired: None,
         };
         if let Served::Done(n) = respond_in(set, zone, &q, &mut out, limits) {
             sum += n;
