@@ -435,3 +435,11 @@ engines are down, reach it by address (the ingress is 192.168.10.120).
 - The engine group `edge-b` (`192.168.10.137`, nodes `worker-24` and `worker-25`) was removed on
   2026-09-14 at the user's request, and the default group went from one engine per node to two
   pinned engines; kw no longer runs engine-group scoping or canary rollouts live.
+
+## Split DNS (views) on kw
+
+- Split-horizon DNS (zone views) is code in this release. This change does not create, activate or change any zone on kw.
+- Activation is gated. A named view can be activated only when both kw engines and every live management instance advertise `split_dns.v1`. Check the capability before planning a view.
+- The operational steps are in `docs/operations.md` ("Split DNS (views)"). Upgrade management and both engines first, confirm the capability check, then activate.
+- ClickHouse query-log tables created before this change need `deploy/clickhouse/querylog.sql` applied. It adds the view columns with `ADD COLUMN IF NOT EXISTS`.
+- The kw proof of two observed source networks, signed and unsigned views, and signed secondaries uses temporary zones and is cleaned up by revision. It is a separate unit (U18) and is not part of this change.
