@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -93,6 +94,27 @@ func (r *Refresher) Refresh(ctx context.Context, zoneID uuid.UUID, trigger strin
 	return cause
 }
 
+// dialer returns the dialer for network ("udp" or "tcp") bound to the endpoint's outgoing source
+// address (Endpoint.LocalAddress) when it has one. The binding is per primary endpoint of one
+// concrete view; an empty LocalAddress leaves the source to the routing table as before.
+func (r *Refresher) dialer(network string, p zone.Endpoint) (*net.Dialer, error) {
+	d := &net.Dialer{Timeout: r.Dial}
+	if p.LocalAddress == "" {
+		return d, nil
+	}
+	ip, err := netip.ParseAddr(p.LocalAddress)
+	if err != nil {
+		return nil, fmt.Errorf("local address %q: %w", p.LocalAddress, err)
+	}
+	switch network {
+	case "tcp":
+		d.LocalAddr = &net.TCPAddr{IP: ip.AsSlice()}
+	default:
+		d.LocalAddr = &net.UDPAddr{IP: ip.AsSlice()}
+	}
+	return d, nil
+}
+
 func (r *Refresher) fromPrimary(ctx context.Context, z *zone.Zone, p zone.Endpoint, trigger string, requests int64) error {
 	var key *tsigKey
 	if p.TSIGKeyID != nil {
@@ -106,7 +128,7 @@ func (r *Refresher) fromPrimary(ctx context.Context, z *zone.Zone, p zone.Endpoi
 		key = &tsigKey{name: name, algorithm: tsigAlgorithms[algorithm], secretB64: base64.StdEncoding.EncodeToString(secret)}
 		clear(secret)
 	}
-	remote, err := r.querySOA(ctx, z.Name, p.Address, key)
+	remote, err := r.querySOA(ctx, z.Name, p, key)
 	if err != nil {
 		return fmt.Errorf("SOA query: %w", err)
 	}
@@ -117,11 +139,11 @@ func (r *Refresher) fromPrimary(ctx context.Context, z *zone.Zone, p zone.Endpoi
 	var soa *dns.SOA
 	if z.Loaded {
 		// Any IXFR failure (NOTIMP, FORMERR, an unusable answer stream) retries once with AXFR.
-		if ans, soa, err = r.transfer(ctx, z, p.Address, key, true); err != nil {
-			ans, soa, err = r.transfer(ctx, z, p.Address, key, false)
+		if ans, soa, err = r.transfer(ctx, z, p, key, true); err != nil {
+			ans, soa, err = r.transfer(ctx, z, p, key, false)
 		}
 	} else {
-		ans, soa, err = r.transfer(ctx, z, p.Address, key, false)
+		ans, soa, err = r.transfer(ctx, z, p, key, false)
 	}
 	if err != nil {
 		return err
@@ -132,11 +154,16 @@ func (r *Refresher) fromPrimary(ctx context.Context, z *zone.Zone, p zone.Endpoi
 	return r.succeed(ctx, z, ans, soa, trigger, requests)
 }
 
-func (r *Refresher) querySOA(ctx context.Context, name, addr string, key *tsigKey) (*dns.SOA, error) {
+func (r *Refresher) querySOA(ctx context.Context, name string, p zone.Endpoint, key *tsigKey) (*dns.SOA, error) {
+	addr := p.Address
 	m := new(dns.Msg)
 	m.SetQuestion(name, dns.TypeSOA)
 	m.RecursionDesired = false
-	c := &dns.Client{Net: "udp", Timeout: r.Dial}
+	d, err := r.dialer("udp", p)
+	if err != nil {
+		return nil, err
+	}
+	c := &dns.Client{Net: "udp", Timeout: r.Dial, Dialer: d}
 	if key != nil {
 		m.SetTsig(key.name, key.algorithm, 300, r.now().Unix())
 		c.TsigSecret = map[string]string{key.name: key.secretB64}
@@ -144,6 +171,9 @@ func (r *Refresher) querySOA(ctx context.Context, name, addr string, key *tsigKe
 	resp, _, err := c.ExchangeContext(ctx, m, addr)
 	if err == nil && resp.Truncated {
 		c.Net = "tcp"
+		if c.Dialer, err = r.dialer("tcp", p); err != nil {
+			return nil, err
+		}
 		resp, _, err = c.ExchangeContext(ctx, m, addr)
 	}
 	if err != nil {
@@ -164,7 +194,7 @@ func (r *Refresher) querySOA(ctx context.Context, name, addr string, key *tsigKe
 }
 
 // transfer runs an IXFR (from the zone's serial) or AXFR over TCP and interprets the stream.
-func (r *Refresher) transfer(ctx context.Context, z *zone.Zone, addr string, key *tsigKey, ixfr bool) (*Answer, *dns.SOA, error) {
+func (r *Refresher) transfer(ctx context.Context, z *zone.Zone, p zone.Endpoint, key *tsigKey, ixfr bool) (*Answer, *dns.SOA, error) {
 	kind := "AXFR"
 	m := new(dns.Msg)
 	if ixfr {
@@ -173,7 +203,11 @@ func (r *Refresher) transfer(ctx context.Context, z *zone.Zone, addr string, key
 	} else {
 		m.SetAxfr(z.Name)
 	}
-	d := net.Dialer{Timeout: r.Dial}
+	addr := p.Address
+	d, err := r.dialer("tcp", p)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", kind, err)
+	}
 	conn, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%s: %w", kind, err)
@@ -228,6 +262,11 @@ func (r *Refresher) transfer(ctx context.Context, z *zone.Zone, addr string, key
 	return ans, rrs[0].(*dns.SOA), nil
 }
 
+// errStale reports a refresh whose view was rebound, converted or deleted while it ran.
+func errStale(z *zone.Zone) error {
+	return fmt.Errorf("zone %s view %s changed during the refresh (binding revision %d): %w", z.Name, z.ID, z.BindingRevision, store.ErrConflict)
+}
+
 func timer(v uint32) int64 { return min(max(int64(v), minTimer), maxTimer) }
 
 // succeed applies ans (nil: already up to date) and records the timers of the primary's soa.
@@ -235,10 +274,14 @@ func (r *Refresher) succeed(ctx context.Context, z *zone.Zone, ans *Answer, soa 
 	now := r.now()
 	refresh, expire := timer(soa.Refresh), timer(soa.Expire)
 	timers := func(q zone.Execer) error {
-		_, err := q.Exec(ctx, `UPDATE zones SET loaded = true, expired = false, last_refresh_at = $2, last_success_at = $2,
+		tag, err := q.Exec(ctx, `UPDATE zones SET loaded = true, expired = false, last_refresh_at = $2, last_success_at = $2,
 			next_refresh_at = CASE WHEN refresh_requests <> $3 THEN now() ELSE $4 END, expires_at = $5, last_error = '', last_trigger = $6,
-			refresh_trigger = CASE WHEN refresh_requests <> $3 THEN refresh_trigger ELSE '' END WHERE id = $1`,
-			z.ID, now, requests, now.Add(time.Duration(refresh)*time.Second), now.Add(time.Duration(expire)*time.Second), trigger)
+			refresh_trigger = CASE WHEN refresh_requests <> $3 THEN refresh_trigger ELSE '' END
+			WHERE id = $1 AND kind = 'secondary' AND binding_revision = $7`,
+			z.ID, now, requests, now.Add(time.Duration(refresh)*time.Second), now.Add(time.Duration(expire)*time.Second), trigger, z.BindingRevision)
+		if err == nil && tag.RowsAffected() == 0 {
+			return errStale(z)
+		}
 		return err
 	}
 	if ans == nil && !z.Expired {
@@ -261,6 +304,11 @@ func (r *Refresher) succeed(ctx context.Context, z *zone.Zone, ans *Answer, soa 
 	}
 	// A transfer, or a zone that expired and answers again: publish a new config version.
 	_, err := r.Zones.Mutate(ctx, z.ID, func(tx pgx.Tx, locked *zone.Zone) (string, any, any, zone.RebuildOptions, error) {
+		// The job is pinned to the view and binding generation it started with: a rebind, a kind
+		// conversion or a deletion while it ran rejects the result instead of writing it.
+		if locked.Kind != "secondary" || locked.BindingRevision != z.BindingRevision {
+			return "", nil, nil, zone.RebuildOptions{}, errStale(z)
+		}
 		after := map[string]any{"trigger": trigger, "serial": soa.Serial}
 		opts := zone.RebuildOptions{}
 		if ans != nil {
@@ -375,8 +423,8 @@ func (r *Refresher) fail(ctx context.Context, z *zone.Zone, cause error, request
 		_, err := q.Exec(ctx, `UPDATE zones SET last_refresh_at = $2, last_error = $3,
 			next_refresh_at = CASE WHEN refresh_requests <> $4 THEN now() ELSE $5 END,
 			refresh_trigger = CASE WHEN refresh_requests <> $4 THEN refresh_trigger ELSE '' END,
-			expired = expired OR (loaded AND expires_at IS NOT NULL AND expires_at <= $2) WHERE id = $1`,
-			z.ID, now, msg, requests, now.Add(retry))
+			expired = expired OR (loaded AND expires_at IS NOT NULL AND expires_at <= $2) WHERE id = $1 AND binding_revision = $6`,
+			z.ID, now, msg, requests, now.Add(retry), z.BindingRevision)
 		return err
 	}
 	if z.Expired || !z.Loaded || z.ExpiresAt == nil || z.ExpiresAt.After(now) {

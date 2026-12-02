@@ -465,7 +465,8 @@ func serve(ctx context.Context, stdout io.Writer) error {
 		return stats.RecordM3WithQuerier(ctx, tx, engineID, s)
 	}
 	controlServer.OnNotify = func(ctx context.Context, tx pgx.Tx, _ string, ev *controlv1.NotifyReceived) error {
-		return scheduler.NotifyTx(ctx, tx, ev.Zone, ev.Source)
+		return scheduler.NotifyEventTx(ctx, tx, xfrin.Notification{Zone: ev.Zone, Source: ev.Source,
+			ZoneID: ev.ZoneId, TSIGKey: ev.TsigKey, ConfigRevision: ev.ConfigRevision})
 	}
 	controlServer.OnUpdate = (&dynupdate.Applier{Zones: zones, TSIG: tsigKeys, Now: time.Now, TSIGCheck: true}).ApplyFenced
 	controlServer.SetLogBroker(logs)
