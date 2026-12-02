@@ -1,0 +1,122 @@
+name: perf-gate-auth
+# Split-horizon DNS (#107) U19: the hosted authoritative answer path must not regress by more than
+# 5% in the default-only configuration. The gate is the auth_answer_bench microbenchmark (not
+# dnsperf; perf-gate.yml keeps that), with the baseline built from the merge base and run
+# interleaved with the candidate on the same pod. The 32x128 ratio is reported, not gated.
+# workflow_dispatch with `calibrate` runs the dispatched commit against itself to measure noise.
+on:
+  pull_request:
+    paths:
+      - "engine/src/authoritative/**"
+      - "engine/examples/auth_answer_bench.rs"
+      - "bench/cmd/perfgate/**"
+      - ".github/workflows/perf-gate-auth.yml"
+  workflow_dispatch:
+    inputs:
+      calibrate:
+        description: "A/A calibration: compare the dispatched commit with itself and report the noise"
+        type: boolean
+        default: true
+defaults:
+  run:
+    shell: bash
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: perf-gate-auth-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  answer-path:
+    name: hosted answer path vs merge base
+    runs-on: ubuntu-latest
+    container: { image: "rust:1.97-trixie" }
+    timeout-minutes: 45
+    steps:
+      - name: Install provisioned CI CA
+        env:
+          NEXORA_CI_CA_PEM: ${{ secrets.NEXORA_CI_CA_PEM }}
+        run: |
+          set +x
+          set -euo pipefail
+          fail_ca() {
+          	echo 'Trusted CI CA missing, invalid, or unavailable; parent provisioning required.' >&2
+          	exit 1
+          }
+          [[ -n ${NEXORA_CI_CA_PEM:-} ]] || fail_ca
+          : "${RUNNER_TEMP:?}" "${GITHUB_ENV:?}"
+          umask 077
+          ca_dir=$(mktemp -d "$RUNNER_TEMP/nexora-ca.XXXXXX")
+          trap 'rm -rf "$ca_dir"' EXIT
+          printf '%s\n' "$NEXORA_CI_CA_PEM" >"$ca_dir/input.pem"
+          unset NEXORA_CI_CA_PEM
+          # Reject additional objects, keys, trailing garbage and multiple certificates.
+          awk '
+            /^-----BEGIN CERTIFICATE-----$/ { if (state != 0) exit 1; state=1; next }
+            /^-----END CERTIFICATE-----$/ { if (state != 1) exit 1; state=2; next }
+            state == 1 { if ($0 !~ /^[A-Za-z0-9+\/=]+$/) exit 1; next }
+            /[^[:space:]]/ { exit 1 }
+            END { if (state != 2) exit 1 }
+          ' "$ca_dir/input.pem" || fail_ca
+          openssl x509 -in "$ca_dir/input.pem" -out "$ca_dir/cluster-ca.crt" 2>/dev/null || fail_ca
+          openssl x509 -in "$ca_dir/cluster-ca.crt" -noout -ext basicConstraints 2>/dev/null | grep -E '^[[:space:]]*CA:TRUE(, pathlen:[0-9]+)?[[:space:]]*$' >/dev/null || fail_ca
+          openssl verify -check_ss_sig -CAfile "$ca_dir/cluster-ca.crt" "$ca_dir/cluster-ca.crt" >/dev/null 2>&1 || fail_ca
+          # Keep public roots; install only a job-private bundle, never change host/cluster trust.
+          cat /etc/ssl/certs/ca-certificates.crt "$ca_dir/cluster-ca.crt" >"$ca_dir/ca-bundle.crt"
+          rm "$ca_dir/input.pem"
+          {
+          	echo "NEXORA_CI_CA_FILE=$ca_dir/cluster-ca.crt"
+          	echo "NODE_EXTRA_CA_CERTS=$ca_dir/cluster-ca.crt"
+          	echo "CARGO_HTTP_CAINFO=$ca_dir/ca-bundle.crt"
+          	echo "SSL_CERT_FILE=$ca_dir/ca-bundle.crt"
+          	echo "GIT_SSL_CAINFO=$ca_dir/ca-bundle.crt"
+          	echo "CURL_CA_BUNDLE=$ca_dir/ca-bundle.crt"
+          } >>"$GITHUB_ENV"
+          trap - EXIT
+      - name: Install Go
+        run: |
+          curl -fsSL https://go.dev/dl/go1.27.1.linux-amd64.tar.gz | tar -C /usr/local -xz
+          echo /usr/local/go/bin >> "$GITHUB_PATH"
+      # Container root does not own the runner's checkout; trust it so git and go build's VCS
+      # stamping work (ephemeral container, so trusting every path is harmless).
+      - run: git config --global --add safe.directory '*'
+      - uses: actions/checkout@v7
+        with: { path: head, fetch-depth: 0 }
+      - uses: azrtydxb/ant-setup-action@v1
+      - name: Check out the merge base
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          cd head
+          if [ -n "$BASE_REF" ]; then
+            git fetch --no-tags origin "$BASE_REF"
+            mb=$(git merge-base HEAD "origin/$BASE_REF")
+          else
+            mb=$(git rev-parse HEAD)
+          fi
+          echo "merge base: $mb"
+          git worktree add ../base "$mb"
+      - name: Build base and head benchmarks and perfgate
+        run: |
+          if ! [ -f base/engine/examples/auth_answer_bench.rs ]; then
+            echo "::notice::the merge base has no auth_answer_bench; the gate applies from the next PR"
+            echo "SKIP_GATE=1" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          (cd base && CARGO_TARGET_DIR=/tmp/target-base cargo build --locked --release -p nexora-engine --example auth_answer_bench)
+          (cd head && CARGO_TARGET_DIR=/tmp/target-head cargo build --locked --release -p nexora-engine --example auth_answer_bench)
+          (cd head && go build -o ../perfgate ./bench/cmd/perfgate)
+      # Nine interleaved rounds (the order alternates), each a full 15-round benchmark run. The gate
+      # is the median per-round head/base ratio of default_only, which cancels drift in the pod's
+      # speed; the table goes to the job summary.
+      # debt: the 5% limit is the owner's, not yet shown to sit above this runner's A/A noise; run
+      # workflow_dispatch (calibrate) a few times and revisit.
+      - name: Interleaved A/B benchmark (A/A on calibration)
+        if: env.SKIP_GATE != '1'
+        env:
+          AA: ${{ github.event_name == 'workflow_dispatch' && inputs.calibrate && '--aa' || '' }}
+        run: |
+          # shellcheck disable=SC2086 # AA is empty or one flag.
+          ./perfgate auth-gate --base /tmp/target-base/release/examples/auth_answer_bench \
+            --head /tmp/target-head/release/examples/auth_answer_bench \
+            --rounds 9 --max-regress 0.05 $AA --summary "$GITHUB_STEP_SUMMARY"
