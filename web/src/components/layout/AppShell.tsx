@@ -50,7 +50,7 @@ import { ChangePasswordDialog } from "@/components/ChangePasswordDialog";
 import { SavedNote } from "@/components/common";
 import { EmbeddedNav, type EmbeddedTab } from "@/components/layout/EmbeddedNav";
 import { VersionFooter, VersionInfoButton } from "@/components/VersionFooter";
-import { isEmbedded, useEmbeddedTheme } from "@/lib/embedded";
+import { embeddedScreens, isEmbedded, useEmbeddedTheme } from "@/lib/embedded";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
@@ -309,13 +309,14 @@ function EmbeddedShell() {
   const aiEnabled = useAiEnabled();
   const { pathname } = useLocation();
   useEmbeddedTheme();
+  const wanted = embeddedScreens();
   const tabs = navGroups
     .flatMap((g) => g.items)
     .filter((i) => !notEmbedded.has(i.route))
     .flatMap((item): EmbeddedTab[] => {
       if (isParent(item) && item.ai && !aiEnabled) return [];
-      const screens = (isParent(item) ? item.children : [item]).filter((l) =>
-        leafAllowed(user?.role, l),
+      const screens = (isParent(item) ? item.children : [item]).filter(
+        (l) => leafAllowed(user?.role, l) && (!wanted || wanted.has(l.route)),
       );
       if (!screens.length) return [];
       return [
@@ -324,7 +325,7 @@ function EmbeddedShell() {
           label: item.label,
           path: screens[0].path,
           active: screens.some((l) => onLeaf(pathname, l)),
-          children: isParent(item) ? screens : [],
+          children: isParent(item) && screens.length > 1 ? screens : [],
         },
       ];
     });

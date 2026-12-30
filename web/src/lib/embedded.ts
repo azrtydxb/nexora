@@ -13,6 +13,21 @@ export const framed = window.self !== window.top;
 export const isEmbedded = (user: Schemas["User"] | null) =>
   framed && user?.source === "proxy";
 
+const screensKey = "nexora-screens";
+
+/** The screens that the embedding product wants as tabs, or null for all of them. */
+export function embeddedScreens(): Set<string> | null {
+  try {
+    const names = (localStorage.getItem(screensKey) ?? "")
+      .split(",")
+      .map((n) => n.trim())
+      .filter(Boolean);
+    return names.length ? new Set(names) : null;
+  } catch {
+    return null; // Storage may be blocked.
+  }
+}
+
 /** Follows the embedding product's theme, which it stores under `nexora-theme` on the shared origin. */
 export function useEmbeddedTheme() {
   useEffect(() => {

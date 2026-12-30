@@ -2100,7 +2100,7 @@ export interface components {
       key: string;
       /** @enum {string} */
       mode: "off" | "groups" | "everyone";
-      /** @description sources left out keep their state */
+      /** @description the whole choice: a source that is left out is off. Without this field, the sources that the catalog enables by default are used; reads leave it out for them */
       sources?: components["schemas"]["DnsConfigCategorySource"][];
     };
     DnsConfigPolicyGroup: {

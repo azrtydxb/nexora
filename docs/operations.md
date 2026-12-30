@@ -783,7 +783,10 @@ tabs and leaves out users, API tokens, engines, the account menu and sign-out.
 This is a simpler view, not a restriction: the role decides what the user may
 do. The theme follows the `nexora-theme` local storage key (`light`, `dark`, or
 absent for the system setting), which the framing page sets on the shared
-origin.
+origin. The local storage key `nexora-screens` can name the screens to show as
+tabs, separated by commas, such as
+`dashboard,query-log,filtering,filter-categories,policies,rewrites`; without it
+all of them are shown.
 
 ## DNS settings as one document
 
@@ -811,7 +814,10 @@ Sections: `resolver`, `resolution`, `dnssec`, `access_control`, `safe_search`,
 `allowlist`, `upstreams`, `forward_zones`, `filter_lists`, `filter_categories`,
 `policy_groups` and `rewrites`. A section that is left out stays as it is. A
 list that is sent replaces the stored one: an item that is not in it is
-deleted, and a category that is not in it is switched off. An unknown field is
+deleted, and a category that is not in it is switched off. The `sources` of a
+category are the whole choice: one that is left out is off. Without `sources`,
+the category uses those the catalog enables by default, and `GET` leaves them
+out in that case. An unknown field is
 refused. `GET` returns names in the stored spelling (`corp.example.`).
 
 Not in the document: hosted zones, RPZ, trust anchors, TSIG keys, catalog

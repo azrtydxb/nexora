@@ -172,6 +172,47 @@ func TestDNSConfigApply(t *testing.T) {
 	}
 }
 
+// A category without sources uses those the catalog enables, whatever was chosen before.
+func TestDNSConfigCategorySources(t *testing.T) {
+	op, _, _ := categoryClients(t)
+	apply := func(sources any) map[string]any {
+		t.Helper()
+		category := map[string]any{"key": "gambling", "mode": "everyone"}
+		if sources != nil {
+			category["sources"] = sources
+		}
+		applyDNSConfig(t, op, map[string]any{"config": map[string]any{"filter_categories": []any{category}}})
+		for _, c := range getDNSConfig(t, op).Config["filter_categories"].([]any) {
+			if c := c.(map[string]any); c["key"] == "gambling" {
+				return c
+			}
+		}
+		t.Fatal("no gambling category")
+		return nil
+	}
+	usual := apply(nil)
+	if s, ok := usual["sources"]; ok {
+		t.Fatalf("the usual sources are spelled out: %v", s)
+	}
+	on := []string{}
+	for _, s := range apply([]any{map[string]any{"key": "blp-gambling", "enabled": true}})["sources"].([]any) {
+		if s := s.(map[string]any); s["enabled"] == true {
+			on = append(on, s["key"].(string))
+		}
+	}
+	if len(on) != 1 || on[0] != "blp-gambling" {
+		t.Fatalf("one source was chosen, %v are on", on)
+	}
+	if s, ok := apply(nil)["sources"]; ok {
+		t.Fatalf("the usual sources did not come back: %v", s)
+	}
+	var e apiErr
+	if code := op.do(http.MethodPut, "/dns-config", map[string]any{"config": map[string]any{"filter_categories": []any{
+		map[string]any{"key": "gambling", "mode": "everyone", "sources": []any{map[string]any{"key": "nope", "enabled": true}}}}}}, &e); code != http.StatusUnprocessableEntity || e.Code != "unknown_source" {
+		t.Fatalf("unknown source -> %d %+v", code, e)
+	}
+}
+
 func TestDNSConfigReplacesSections(t *testing.T) {
 	op, _, _ := categoryClients(t)
 	applyDNSConfig(t, op, map[string]any{"config": houseConfig(t)})
