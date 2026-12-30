@@ -35,3 +35,7 @@ targets: `make lint`, `make engine-test`, `make mgmt-test`, `make web-test`,
 `make bench`. Generated sources (`gen/go/`, `mgmt/internal/api/gen.go`,
 `web/src/api/schema.d.ts`) are regenerated on a workstation with `make proto`.
 Release images are built by `.github/workflows/images.yml`.
+
+## License
+
+Nexora is licensed under the [Apache License 2.0](LICENSE).
