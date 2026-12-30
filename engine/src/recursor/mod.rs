@@ -7,6 +7,7 @@ pub mod infra;
 pub mod iterate;
 pub mod memory;
 pub mod metrics;
+pub mod rebind;
 pub mod roothints;
 pub mod rpz;
 pub mod rrcache;

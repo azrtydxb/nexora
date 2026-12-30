@@ -324,10 +324,13 @@ func BuildForGroup(ctx context.Context, tx pgx.Tx, version uint64, cfg BuildConf
 	}
 	var strategy, blockMode, otlp string
 	var maxBytes int64
+	var rebind bool
+	var rebindAllow []string
 	var minTTL, maxTTL, negTTL, stale, blockTTL, sample, slow, parallelMax int32
 	if err := tx.QueryRow(ctx, `select strategy, cache_max_bytes, cache_min_ttl, cache_max_ttl, cache_negative_max_ttl,
-		cache_stale_window, block_mode, block_ttl, otlp_endpoint, trace_sample_one_in, trace_slow_threshold_us, parallel_max
-		from resolver_settings`).Scan(&strategy, &maxBytes, &minTTL, &maxTTL, &negTTL, &stale, &blockMode, &blockTTL, &otlp, &sample, &slow, &parallelMax); err != nil {
+		cache_stale_window, block_mode, block_ttl, otlp_endpoint, trace_sample_one_in, trace_slow_threshold_us, parallel_max,
+		rebind_protection, rebind_allow_domains from resolver_settings`).Scan(&strategy, &maxBytes, &minTTL, &maxTTL, &negTTL, &stale, &blockMode, &blockTTL, &otlp, &sample, &slow, &parallelMax,
+		&rebind, &rebindAllow); err != nil {
 		return nil, fmt.Errorf("resolver settings: %w", err)
 	}
 	var ok bool
@@ -335,6 +338,9 @@ func BuildForGroup(ctx context.Context, tx pgx.Tx, version uint64, cfg BuildConf
 		return nil, fmt.Errorf("unknown strategy %q", strategy)
 	}
 	snap.Resolver.ParallelMax = uint32(parallelMax)
+	if rebind {
+		snap.RebindProtection = &controlv1.RebindProtection{AllowDomains: rebindAllow}
+	}
 	if snap.Filter.BlockMode, ok = blockModes[blockMode]; !ok {
 		return nil, fmt.Errorf("unknown block mode %q", blockMode)
 	}

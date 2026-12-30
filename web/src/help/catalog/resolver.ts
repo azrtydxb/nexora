@@ -210,6 +210,19 @@ export const resolverHelp: HelpArea = {
       effect: "Keeps names resolving through short upstream outages.",
     },
 
+    // Settings: rebinding protection
+    "settings-rebind-protection": {
+      text: "Withholds an answer from an upstream or from recursion when it holds a private, loopback or link-local address. This stops a web site from reaching devices in your network through a name it controls.",
+      default: "Off",
+      effect:
+        "Clients get an empty answer. The query log shows it with the reason Rebinding.",
+    },
+    "settings-rebind-allow-domains": {
+      text: "Names at or below these domains may have private addresses, for services that publish them on purpose.",
+      default: "Empty",
+      range: "Domains, one per line, such as plex.direct",
+    },
+
     // Settings: blocking
     "settings-block-mode": {
       text: "The answer a client gets for a blocked name: a null address (0.0.0.0 or ::), NXDOMAIN (the name does not exist) or REFUSED.",

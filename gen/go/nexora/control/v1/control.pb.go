@@ -760,7 +760,7 @@ func (x CertificateRequest_Reason) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use CertificateRequest_Reason.Descriptor instead.
 func (CertificateRequest_Reason) EnumDescriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{48, 0}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{49, 0}
 }
 
 type EnrollRequest struct {
@@ -1571,8 +1571,10 @@ type ConfigSnapshot struct {
 	// the same origin more than once in auth_zones, which an old engine rejects as a duplicate origin
 	// and so fails closed: it never serves a private view as the default one.
 	RequiredCapabilities []string `protobuf:"bytes,1400,rep,name=required_capabilities,json=requiredCapabilities,proto3" json:"required_capabilities,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// DNS rebinding protection; absent = off.
+	RebindProtection *RebindProtection `protobuf:"bytes,1500,opt,name=rebind_protection,json=rebindProtection,proto3" json:"rebind_protection,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ConfigSnapshot) Reset() {
@@ -1773,6 +1775,59 @@ func (x *ConfigSnapshot) GetRequiredCapabilities() []string {
 	return nil
 }
 
+func (x *ConfigSnapshot) GetRebindProtection() *RebindProtection {
+	if x != nil {
+		return x.RebindProtection
+	}
+	return nil
+}
+
+// Refuses answers from the global upstreams and from recursion that hold a private, loopback or
+// link-local address. Hosted zones, rewrites, forward zones and mDNS may hold them.
+type RebindProtection struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AllowDomains  []string               `protobuf:"bytes,1,rep,name=allow_domains,json=allowDomains,proto3" json:"allow_domains,omitempty"` // "home.example.": names at or below it may have such addresses
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RebindProtection) Reset() {
+	*x = RebindProtection{}
+	mi := &file_nexora_control_v1_control_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RebindProtection) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RebindProtection) ProtoMessage() {}
+
+func (x *RebindProtection) ProtoReflect() protoreflect.Message {
+	mi := &file_nexora_control_v1_control_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RebindProtection.ProtoReflect.Descriptor instead.
+func (*RebindProtection) Descriptor() ([]byte, []int) {
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *RebindProtection) GetAllowDomains() []string {
+	if x != nil {
+		return x.AllowDomains
+	}
+	return nil
+}
+
 type ResolverConfig struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Strategy      UpstreamStrategy       `protobuf:"varint,1,opt,name=strategy,proto3,enum=nexora.control.v1.UpstreamStrategy" json:"strategy,omitempty"`
@@ -1783,7 +1838,7 @@ type ResolverConfig struct {
 
 func (x *ResolverConfig) Reset() {
 	*x = ResolverConfig{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[9]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1795,7 +1850,7 @@ func (x *ResolverConfig) String() string {
 func (*ResolverConfig) ProtoMessage() {}
 
 func (x *ResolverConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[9]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1808,7 +1863,7 @@ func (x *ResolverConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolverConfig.ProtoReflect.Descriptor instead.
 func (*ResolverConfig) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{9}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ResolverConfig) GetStrategy() UpstreamStrategy {
@@ -1838,7 +1893,7 @@ type CacheConfig struct {
 
 func (x *CacheConfig) Reset() {
 	*x = CacheConfig{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[10]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1850,7 +1905,7 @@ func (x *CacheConfig) String() string {
 func (*CacheConfig) ProtoMessage() {}
 
 func (x *CacheConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[10]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1863,7 +1918,7 @@ func (x *CacheConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CacheConfig.ProtoReflect.Descriptor instead.
 func (*CacheConfig) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{10}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *CacheConfig) GetMaxBytes() uint64 {
@@ -1917,7 +1972,7 @@ type Upstream struct {
 
 func (x *Upstream) Reset() {
 	*x = Upstream{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[11]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1929,7 +1984,7 @@ func (x *Upstream) String() string {
 func (*Upstream) ProtoMessage() {}
 
 func (x *Upstream) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[11]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1942,7 +1997,7 @@ func (x *Upstream) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Upstream.ProtoReflect.Descriptor instead.
 func (*Upstream) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{11}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *Upstream) GetId() string {
@@ -2012,7 +2067,7 @@ type BlobRef struct {
 
 func (x *BlobRef) Reset() {
 	*x = BlobRef{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[12]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2024,7 +2079,7 @@ func (x *BlobRef) String() string {
 func (*BlobRef) ProtoMessage() {}
 
 func (x *BlobRef) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[12]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2037,7 +2092,7 @@ func (x *BlobRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BlobRef.ProtoReflect.Descriptor instead.
 func (*BlobRef) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{12}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *BlobRef) GetSha256() string {
@@ -2076,7 +2131,7 @@ type FilterConfig struct {
 
 func (x *FilterConfig) Reset() {
 	*x = FilterConfig{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[13]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2088,7 +2143,7 @@ func (x *FilterConfig) String() string {
 func (*FilterConfig) ProtoMessage() {}
 
 func (x *FilterConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[13]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2101,7 +2156,7 @@ func (x *FilterConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FilterConfig.ProtoReflect.Descriptor instead.
 func (*FilterConfig) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{13}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *FilterConfig) GetBlocklists() []*BlobRef {
@@ -2158,7 +2213,7 @@ type TelemetryConfig struct {
 
 func (x *TelemetryConfig) Reset() {
 	*x = TelemetryConfig{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[14]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2170,7 +2225,7 @@ func (x *TelemetryConfig) String() string {
 func (*TelemetryConfig) ProtoMessage() {}
 
 func (x *TelemetryConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[14]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2183,7 +2238,7 @@ func (x *TelemetryConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelemetryConfig.ProtoReflect.Descriptor instead.
 func (*TelemetryConfig) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{14}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *TelemetryConfig) GetOtlpEndpoint() string {
@@ -2223,7 +2278,7 @@ type GetBlobRequest struct {
 
 func (x *GetBlobRequest) Reset() {
 	*x = GetBlobRequest{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[15]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2235,7 +2290,7 @@ func (x *GetBlobRequest) String() string {
 func (*GetBlobRequest) ProtoMessage() {}
 
 func (x *GetBlobRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[15]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2248,7 +2303,7 @@ func (x *GetBlobRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetBlobRequest.ProtoReflect.Descriptor instead.
 func (*GetBlobRequest) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{15}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *GetBlobRequest) GetSha256() string {
@@ -2267,7 +2322,7 @@ type BlobChunk struct {
 
 func (x *BlobChunk) Reset() {
 	*x = BlobChunk{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[16]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2279,7 +2334,7 @@ func (x *BlobChunk) String() string {
 func (*BlobChunk) ProtoMessage() {}
 
 func (x *BlobChunk) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[16]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2292,7 +2347,7 @@ func (x *BlobChunk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BlobChunk.ProtoReflect.Descriptor instead.
 func (*BlobChunk) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{16}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *BlobChunk) GetData() []byte {
@@ -2317,7 +2372,7 @@ type UpstreamStatus struct {
 
 func (x *UpstreamStatus) Reset() {
 	*x = UpstreamStatus{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[17]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2329,7 +2384,7 @@ func (x *UpstreamStatus) String() string {
 func (*UpstreamStatus) ProtoMessage() {}
 
 func (x *UpstreamStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[17]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2342,7 +2397,7 @@ func (x *UpstreamStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpstreamStatus.ProtoReflect.Descriptor instead.
 func (*UpstreamStatus) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{17}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *UpstreamStatus) GetId() string {
@@ -2440,7 +2495,7 @@ type Stats struct {
 
 func (x *Stats) Reset() {
 	*x = Stats{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[18]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2452,7 +2507,7 @@ func (x *Stats) String() string {
 func (*Stats) ProtoMessage() {}
 
 func (x *Stats) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[18]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2465,7 +2520,7 @@ func (x *Stats) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Stats.ProtoReflect.Descriptor instead.
 func (*Stats) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{18}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *Stats) GetUnixMs() int64 {
@@ -2725,7 +2780,7 @@ type PolicyGroup struct {
 
 func (x *PolicyGroup) Reset() {
 	*x = PolicyGroup{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[19]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2737,7 +2792,7 @@ func (x *PolicyGroup) String() string {
 func (*PolicyGroup) ProtoMessage() {}
 
 func (x *PolicyGroup) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[19]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2750,7 +2805,7 @@ func (x *PolicyGroup) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PolicyGroup.ProtoReflect.Descriptor instead.
 func (*PolicyGroup) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{19}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *PolicyGroup) GetId() string {
@@ -2814,7 +2869,7 @@ type RewriteRule struct {
 
 func (x *RewriteRule) Reset() {
 	*x = RewriteRule{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[20]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2826,7 +2881,7 @@ func (x *RewriteRule) String() string {
 func (*RewriteRule) ProtoMessage() {}
 
 func (x *RewriteRule) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[20]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2839,7 +2894,7 @@ func (x *RewriteRule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RewriteRule.ProtoReflect.Descriptor instead.
 func (*RewriteRule) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{20}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *RewriteRule) GetName() string {
@@ -2883,7 +2938,7 @@ type RewriteSet struct {
 
 func (x *RewriteSet) Reset() {
 	*x = RewriteSet{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[21]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2895,7 +2950,7 @@ func (x *RewriteSet) String() string {
 func (*RewriteSet) ProtoMessage() {}
 
 func (x *RewriteSet) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[21]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2908,7 +2963,7 @@ func (x *RewriteSet) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RewriteSet.ProtoReflect.Descriptor instead.
 func (*RewriteSet) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{21}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *RewriteSet) GetId() string {
@@ -2945,7 +3000,7 @@ type TlsMaterial struct {
 
 func (x *TlsMaterial) Reset() {
 	*x = TlsMaterial{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[22]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2957,7 +3012,7 @@ func (x *TlsMaterial) String() string {
 func (*TlsMaterial) ProtoMessage() {}
 
 func (x *TlsMaterial) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[22]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2970,7 +3025,7 @@ func (x *TlsMaterial) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TlsMaterial.ProtoReflect.Descriptor instead.
 func (*TlsMaterial) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{22}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *TlsMaterial) GetCertificateChainPem() []byte {
@@ -3005,7 +3060,7 @@ type TlsMaterialResult struct {
 
 func (x *TlsMaterialResult) Reset() {
 	*x = TlsMaterialResult{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[23]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3017,7 +3072,7 @@ func (x *TlsMaterialResult) String() string {
 func (*TlsMaterialResult) ProtoMessage() {}
 
 func (x *TlsMaterialResult) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[23]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3030,7 +3085,7 @@ func (x *TlsMaterialResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TlsMaterialResult.ProtoReflect.Descriptor instead.
 func (*TlsMaterialResult) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{23}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *TlsMaterialResult) GetFingerprintSha256() string {
@@ -3064,7 +3119,7 @@ type RootHint struct {
 
 func (x *RootHint) Reset() {
 	*x = RootHint{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[24]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3076,7 +3131,7 @@ func (x *RootHint) String() string {
 func (*RootHint) ProtoMessage() {}
 
 func (x *RootHint) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[24]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3089,7 +3144,7 @@ func (x *RootHint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RootHint.ProtoReflect.Descriptor instead.
 func (*RootHint) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{24}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *RootHint) GetName() string {
@@ -3122,7 +3177,7 @@ type RecursionConfig struct {
 
 func (x *RecursionConfig) Reset() {
 	*x = RecursionConfig{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[25]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3134,7 +3189,7 @@ func (x *RecursionConfig) String() string {
 func (*RecursionConfig) ProtoMessage() {}
 
 func (x *RecursionConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[25]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3147,7 +3202,7 @@ func (x *RecursionConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecursionConfig.ProtoReflect.Descriptor instead.
 func (*RecursionConfig) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{25}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *RecursionConfig) GetRootHints() []*RootHint {
@@ -3210,7 +3265,7 @@ type ForwardZone struct {
 
 func (x *ForwardZone) Reset() {
 	*x = ForwardZone{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[26]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3222,7 +3277,7 @@ func (x *ForwardZone) String() string {
 func (*ForwardZone) ProtoMessage() {}
 
 func (x *ForwardZone) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[26]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3235,7 +3290,7 @@ func (x *ForwardZone) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ForwardZone.ProtoReflect.Descriptor instead.
 func (*ForwardZone) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{26}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ForwardZone) GetDomain() string {
@@ -3269,7 +3324,7 @@ type TrustAnchor struct {
 
 func (x *TrustAnchor) Reset() {
 	*x = TrustAnchor{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[27]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3281,7 +3336,7 @@ func (x *TrustAnchor) String() string {
 func (*TrustAnchor) ProtoMessage() {}
 
 func (x *TrustAnchor) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[27]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3294,7 +3349,7 @@ func (x *TrustAnchor) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TrustAnchor.ProtoReflect.Descriptor instead.
 func (*TrustAnchor) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{27}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *TrustAnchor) GetZone() string {
@@ -3321,7 +3376,7 @@ type NegativeTrustAnchor struct {
 
 func (x *NegativeTrustAnchor) Reset() {
 	*x = NegativeTrustAnchor{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[28]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3333,7 +3388,7 @@ func (x *NegativeTrustAnchor) String() string {
 func (*NegativeTrustAnchor) ProtoMessage() {}
 
 func (x *NegativeTrustAnchor) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[28]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3346,7 +3401,7 @@ func (x *NegativeTrustAnchor) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NegativeTrustAnchor.ProtoReflect.Descriptor instead.
 func (*NegativeTrustAnchor) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{28}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *NegativeTrustAnchor) GetDomain() string {
@@ -3375,7 +3430,7 @@ type DnssecConfig struct {
 
 func (x *DnssecConfig) Reset() {
 	*x = DnssecConfig{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[29]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3387,7 +3442,7 @@ func (x *DnssecConfig) String() string {
 func (*DnssecConfig) ProtoMessage() {}
 
 func (x *DnssecConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[29]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3400,7 +3455,7 @@ func (x *DnssecConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DnssecConfig.ProtoReflect.Descriptor instead.
 func (*DnssecConfig) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{29}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *DnssecConfig) GetValidation() bool {
@@ -3440,7 +3495,7 @@ type RpzFileSource struct {
 
 func (x *RpzFileSource) Reset() {
 	*x = RpzFileSource{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[30]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3452,7 +3507,7 @@ func (x *RpzFileSource) String() string {
 func (*RpzFileSource) ProtoMessage() {}
 
 func (x *RpzFileSource) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[30]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3465,7 +3520,7 @@ func (x *RpzFileSource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RpzFileSource.ProtoReflect.Descriptor instead.
 func (*RpzFileSource) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{30}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *RpzFileSource) GetBlob() *BlobRef {
@@ -3488,7 +3543,7 @@ type RpzTransferSource struct {
 
 func (x *RpzTransferSource) Reset() {
 	*x = RpzTransferSource{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[31]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3500,7 +3555,7 @@ func (x *RpzTransferSource) String() string {
 func (*RpzTransferSource) ProtoMessage() {}
 
 func (x *RpzTransferSource) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[31]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3513,7 +3568,7 @@ func (x *RpzTransferSource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RpzTransferSource.ProtoReflect.Descriptor instead.
 func (*RpzTransferSource) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{31}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *RpzTransferSource) GetPrimary() string {
@@ -3568,7 +3623,7 @@ type RpzZone struct {
 
 func (x *RpzZone) Reset() {
 	*x = RpzZone{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[32]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3580,7 +3635,7 @@ func (x *RpzZone) String() string {
 func (*RpzZone) ProtoMessage() {}
 
 func (x *RpzZone) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[32]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3593,7 +3648,7 @@ func (x *RpzZone) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RpzZone.ProtoReflect.Descriptor instead.
 func (*RpzZone) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{32}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *RpzZone) GetId() string {
@@ -3679,7 +3734,7 @@ type RpzTsigKey struct {
 
 func (x *RpzTsigKey) Reset() {
 	*x = RpzTsigKey{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[33]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3691,7 +3746,7 @@ func (x *RpzTsigKey) String() string {
 func (*RpzTsigKey) ProtoMessage() {}
 
 func (x *RpzTsigKey) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[33]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3704,7 +3759,7 @@ func (x *RpzTsigKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RpzTsigKey.ProtoReflect.Descriptor instead.
 func (*RpzTsigKey) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{33}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *RpzTsigKey) GetZoneId() string {
@@ -3744,7 +3799,7 @@ type RpzTsigKeys struct {
 
 func (x *RpzTsigKeys) Reset() {
 	*x = RpzTsigKeys{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[34]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3756,7 +3811,7 @@ func (x *RpzTsigKeys) String() string {
 func (*RpzTsigKeys) ProtoMessage() {}
 
 func (x *RpzTsigKeys) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[34]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3769,7 +3824,7 @@ func (x *RpzTsigKeys) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RpzTsigKeys.ProtoReflect.Descriptor instead.
 func (*RpzTsigKeys) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{34}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *RpzTsigKeys) GetKeys() []*RpzTsigKey {
@@ -3794,7 +3849,7 @@ type RecursionStats struct {
 
 func (x *RecursionStats) Reset() {
 	*x = RecursionStats{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[35]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3806,7 +3861,7 @@ func (x *RecursionStats) String() string {
 func (*RecursionStats) ProtoMessage() {}
 
 func (x *RecursionStats) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[35]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3819,7 +3874,7 @@ func (x *RecursionStats) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecursionStats.ProtoReflect.Descriptor instead.
 func (*RecursionStats) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{35}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *RecursionStats) GetUpstreamQueries() uint64 {
@@ -3886,7 +3941,7 @@ type TrustAnchorStatus struct {
 
 func (x *TrustAnchorStatus) Reset() {
 	*x = TrustAnchorStatus{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[36]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3898,7 +3953,7 @@ func (x *TrustAnchorStatus) String() string {
 func (*TrustAnchorStatus) ProtoMessage() {}
 
 func (x *TrustAnchorStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[36]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3911,7 +3966,7 @@ func (x *TrustAnchorStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TrustAnchorStatus.ProtoReflect.Descriptor instead.
 func (*TrustAnchorStatus) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{36}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *TrustAnchorStatus) GetZone() string {
@@ -3977,7 +4032,7 @@ type DnssecStats struct {
 
 func (x *DnssecStats) Reset() {
 	*x = DnssecStats{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[37]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3989,7 +4044,7 @@ func (x *DnssecStats) String() string {
 func (*DnssecStats) ProtoMessage() {}
 
 func (x *DnssecStats) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[37]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4002,7 +4057,7 @@ func (x *DnssecStats) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DnssecStats.ProtoReflect.Descriptor instead.
 func (*DnssecStats) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{37}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *DnssecStats) GetSecure() uint64 {
@@ -4065,7 +4120,7 @@ type RpzZoneStatus struct {
 
 func (x *RpzZoneStatus) Reset() {
 	*x = RpzZoneStatus{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[38]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4077,7 +4132,7 @@ func (x *RpzZoneStatus) String() string {
 func (*RpzZoneStatus) ProtoMessage() {}
 
 func (x *RpzZoneStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[38]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4090,7 +4145,7 @@ func (x *RpzZoneStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RpzZoneStatus.ProtoReflect.Descriptor instead.
 func (*RpzZoneStatus) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{38}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *RpzZoneStatus) GetId() string {
@@ -4176,7 +4231,7 @@ type ZoneDelta struct {
 
 func (x *ZoneDelta) Reset() {
 	*x = ZoneDelta{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[39]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4188,7 +4243,7 @@ func (x *ZoneDelta) String() string {
 func (*ZoneDelta) ProtoMessage() {}
 
 func (x *ZoneDelta) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[39]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4201,7 +4256,7 @@ func (x *ZoneDelta) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ZoneDelta.ProtoReflect.Descriptor instead.
 func (*ZoneDelta) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{39}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *ZoneDelta) GetFromSerial() uint32 {
@@ -4235,7 +4290,7 @@ type TransferPolicy struct {
 
 func (x *TransferPolicy) Reset() {
 	*x = TransferPolicy{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[40]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4247,7 +4302,7 @@ func (x *TransferPolicy) String() string {
 func (*TransferPolicy) ProtoMessage() {}
 
 func (x *TransferPolicy) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[40]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4260,7 +4315,7 @@ func (x *TransferPolicy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TransferPolicy.ProtoReflect.Descriptor instead.
 func (*TransferPolicy) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{40}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *TransferPolicy) GetAllowCidrs() []string {
@@ -4287,7 +4342,7 @@ type NotifyTarget struct {
 
 func (x *NotifyTarget) Reset() {
 	*x = NotifyTarget{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[41]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4299,7 +4354,7 @@ func (x *NotifyTarget) String() string {
 func (*NotifyTarget) ProtoMessage() {}
 
 func (x *NotifyTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[41]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4312,7 +4367,7 @@ func (x *NotifyTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NotifyTarget.ProtoReflect.Descriptor instead.
 func (*NotifyTarget) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{41}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *NotifyTarget) GetAddress() string {
@@ -4365,7 +4420,7 @@ type AuthZone struct {
 
 func (x *AuthZone) Reset() {
 	*x = AuthZone{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[42]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4377,7 +4432,7 @@ func (x *AuthZone) String() string {
 func (*AuthZone) ProtoMessage() {}
 
 func (x *AuthZone) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[42]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4390,7 +4445,7 @@ func (x *AuthZone) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthZone.ProtoReflect.Descriptor instead.
 func (*AuthZone) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{42}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *AuthZone) GetName() string {
@@ -4558,7 +4613,7 @@ type TsigSecret struct {
 
 func (x *TsigSecret) Reset() {
 	*x = TsigSecret{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[43]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4570,7 +4625,7 @@ func (x *TsigSecret) String() string {
 func (*TsigSecret) ProtoMessage() {}
 
 func (x *TsigSecret) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[43]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4583,7 +4638,7 @@ func (x *TsigSecret) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TsigSecret.ProtoReflect.Descriptor instead.
 func (*TsigSecret) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{43}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *TsigSecret) GetName() string {
@@ -4619,7 +4674,7 @@ type KeyMaterial struct {
 
 func (x *KeyMaterial) Reset() {
 	*x = KeyMaterial{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[44]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4631,7 +4686,7 @@ func (x *KeyMaterial) String() string {
 func (*KeyMaterial) ProtoMessage() {}
 
 func (x *KeyMaterial) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[44]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4644,7 +4699,7 @@ func (x *KeyMaterial) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KeyMaterial.ProtoReflect.Descriptor instead.
 func (*KeyMaterial) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{44}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *KeyMaterial) GetTsigKeys() []*TsigSecret {
@@ -4671,7 +4726,7 @@ type NotifyReceived struct {
 
 func (x *NotifyReceived) Reset() {
 	*x = NotifyReceived{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[45]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4683,7 +4738,7 @@ func (x *NotifyReceived) String() string {
 func (*NotifyReceived) ProtoMessage() {}
 
 func (x *NotifyReceived) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[45]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4696,7 +4751,7 @@ func (x *NotifyReceived) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NotifyReceived.ProtoReflect.Descriptor instead.
 func (*NotifyReceived) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{45}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *NotifyReceived) GetZone() string {
@@ -4765,7 +4820,7 @@ type UpdateRequest struct {
 
 func (x *UpdateRequest) Reset() {
 	*x = UpdateRequest{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[46]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4777,7 +4832,7 @@ func (x *UpdateRequest) String() string {
 func (*UpdateRequest) ProtoMessage() {}
 
 func (x *UpdateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[46]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4790,7 +4845,7 @@ func (x *UpdateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateRequest.ProtoReflect.Descriptor instead.
 func (*UpdateRequest) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{46}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *UpdateRequest) GetRequestId() string {
@@ -4853,7 +4908,7 @@ type UpdateResult struct {
 
 func (x *UpdateResult) Reset() {
 	*x = UpdateResult{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[47]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4865,7 +4920,7 @@ func (x *UpdateResult) String() string {
 func (*UpdateResult) ProtoMessage() {}
 
 func (x *UpdateResult) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[47]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4878,7 +4933,7 @@ func (x *UpdateResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateResult.ProtoReflect.Descriptor instead.
 func (*UpdateResult) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{47}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *UpdateResult) GetRequestId() string {
@@ -4913,7 +4968,7 @@ type CertificateRequest struct {
 
 func (x *CertificateRequest) Reset() {
 	*x = CertificateRequest{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[48]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4925,7 +4980,7 @@ func (x *CertificateRequest) String() string {
 func (*CertificateRequest) ProtoMessage() {}
 
 func (x *CertificateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[48]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4938,7 +4993,7 @@ func (x *CertificateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CertificateRequest.ProtoReflect.Descriptor instead.
 func (*CertificateRequest) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{48}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *CertificateRequest) GetCsrDer() []byte {
@@ -4966,7 +5021,7 @@ type CertificateIssued struct {
 
 func (x *CertificateIssued) Reset() {
 	*x = CertificateIssued{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[49]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4978,7 +5033,7 @@ func (x *CertificateIssued) String() string {
 func (*CertificateIssued) ProtoMessage() {}
 
 func (x *CertificateIssued) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[49]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4991,7 +5046,7 @@ func (x *CertificateIssued) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CertificateIssued.ProtoReflect.Descriptor instead.
 func (*CertificateIssued) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{49}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *CertificateIssued) GetCertDer() []byte {
@@ -5018,7 +5073,7 @@ type RenewCertificate struct {
 
 func (x *RenewCertificate) Reset() {
 	*x = RenewCertificate{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[50]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5030,7 +5085,7 @@ func (x *RenewCertificate) String() string {
 func (*RenewCertificate) ProtoMessage() {}
 
 func (x *RenewCertificate) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[50]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5043,7 +5098,7 @@ func (x *RenewCertificate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenewCertificate.ProtoReflect.Descriptor instead.
 func (*RenewCertificate) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{50}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *RenewCertificate) GetReason() CertificateRequest_Reason {
@@ -5067,7 +5122,7 @@ type FilterListRef struct {
 
 func (x *FilterListRef) Reset() {
 	*x = FilterListRef{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[51]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5079,7 +5134,7 @@ func (x *FilterListRef) String() string {
 func (*FilterListRef) ProtoMessage() {}
 
 func (x *FilterListRef) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[51]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5092,7 +5147,7 @@ func (x *FilterListRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FilterListRef.ProtoReflect.Descriptor instead.
 func (*FilterListRef) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{51}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *FilterListRef) GetListId() string {
@@ -5139,7 +5194,7 @@ type FilterIndexStats struct {
 
 func (x *FilterIndexStats) Reset() {
 	*x = FilterIndexStats{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[52]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5151,7 +5206,7 @@ func (x *FilterIndexStats) String() string {
 func (*FilterIndexStats) ProtoMessage() {}
 
 func (x *FilterIndexStats) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[52]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5164,7 +5219,7 @@ func (x *FilterIndexStats) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FilterIndexStats.ProtoReflect.Descriptor instead.
 func (*FilterIndexStats) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{52}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *FilterIndexStats) GetEntries() uint64 {
@@ -5237,7 +5292,7 @@ type LogRequest struct {
 
 func (x *LogRequest) Reset() {
 	*x = LogRequest{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[53]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5249,7 +5304,7 @@ func (x *LogRequest) String() string {
 func (*LogRequest) ProtoMessage() {}
 
 func (x *LogRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[53]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5262,7 +5317,7 @@ func (x *LogRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogRequest.ProtoReflect.Descriptor instead.
 func (*LogRequest) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{53}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *LogRequest) GetRequestId() string {
@@ -5312,7 +5367,7 @@ type LogLine struct {
 
 func (x *LogLine) Reset() {
 	*x = LogLine{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[54]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5324,7 +5379,7 @@ func (x *LogLine) String() string {
 func (*LogLine) ProtoMessage() {}
 
 func (x *LogLine) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[54]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5337,7 +5392,7 @@ func (x *LogLine) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogLine.ProtoReflect.Descriptor instead.
 func (*LogLine) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{54}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *LogLine) GetSeq() uint64 {
@@ -5381,7 +5436,7 @@ type LogBatch struct {
 
 func (x *LogBatch) Reset() {
 	*x = LogBatch{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[55]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5393,7 +5448,7 @@ func (x *LogBatch) String() string {
 func (*LogBatch) ProtoMessage() {}
 
 func (x *LogBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[55]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5406,7 +5461,7 @@ func (x *LogBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogBatch.ProtoReflect.Descriptor instead.
 func (*LogBatch) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{55}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *LogBatch) GetRequestId() string {
@@ -5450,7 +5505,7 @@ type RecursorCacheStats struct {
 
 func (x *RecursorCacheStats) Reset() {
 	*x = RecursorCacheStats{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[56]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5462,7 +5517,7 @@ func (x *RecursorCacheStats) String() string {
 func (*RecursorCacheStats) ProtoMessage() {}
 
 func (x *RecursorCacheStats) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[56]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5475,7 +5530,7 @@ func (x *RecursorCacheStats) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecursorCacheStats.ProtoReflect.Descriptor instead.
 func (*RecursorCacheStats) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{56}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *RecursorCacheStats) GetEnabled() bool {
@@ -5512,7 +5567,7 @@ type MdnsConfig struct {
 
 func (x *MdnsConfig) Reset() {
 	*x = MdnsConfig{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[57]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5524,7 +5579,7 @@ func (x *MdnsConfig) String() string {
 func (*MdnsConfig) ProtoMessage() {}
 
 func (x *MdnsConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[57]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5537,7 +5592,7 @@ func (x *MdnsConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MdnsConfig.ProtoReflect.Descriptor instead.
 func (*MdnsConfig) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{57}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *MdnsConfig) GetEnabled() bool {
@@ -5587,7 +5642,7 @@ type OdohConfig struct {
 
 func (x *OdohConfig) Reset() {
 	*x = OdohConfig{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[58]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5599,7 +5654,7 @@ func (x *OdohConfig) String() string {
 func (*OdohConfig) ProtoMessage() {}
 
 func (x *OdohConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[58]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5612,7 +5667,7 @@ func (x *OdohConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OdohConfig.ProtoReflect.Descriptor instead.
 func (*OdohConfig) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{58}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *OdohConfig) GetTargetEnabled() bool {
@@ -5653,7 +5708,7 @@ type OdohProxyTarget struct {
 
 func (x *OdohProxyTarget) Reset() {
 	*x = OdohProxyTarget{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[59]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5665,7 +5720,7 @@ func (x *OdohProxyTarget) String() string {
 func (*OdohProxyTarget) ProtoMessage() {}
 
 func (x *OdohProxyTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[59]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5678,7 +5733,7 @@ func (x *OdohProxyTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OdohProxyTarget.ProtoReflect.Descriptor instead.
 func (*OdohProxyTarget) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{59}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *OdohProxyTarget) GetHost() string {
@@ -5706,7 +5761,7 @@ type OdohKeys struct {
 
 func (x *OdohKeys) Reset() {
 	*x = OdohKeys{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[60]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5718,7 +5773,7 @@ func (x *OdohKeys) String() string {
 func (*OdohKeys) ProtoMessage() {}
 
 func (x *OdohKeys) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[60]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5731,7 +5786,7 @@ func (x *OdohKeys) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OdohKeys.ProtoReflect.Descriptor instead.
 func (*OdohKeys) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{60}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *OdohKeys) GetKeys() []*OdohKey {
@@ -5752,7 +5807,7 @@ type OdohKey struct {
 
 func (x *OdohKey) Reset() {
 	*x = OdohKey{}
-	mi := &file_nexora_control_v1_control_proto_msgTypes[61]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5764,7 +5819,7 @@ func (x *OdohKey) String() string {
 func (*OdohKey) ProtoMessage() {}
 
 func (x *OdohKey) ProtoReflect() protoreflect.Message {
-	mi := &file_nexora_control_v1_control_proto_msgTypes[61]
+	mi := &file_nexora_control_v1_control_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5777,7 +5832,7 @@ func (x *OdohKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OdohKey.ProtoReflect.Descriptor instead.
 func (*OdohKey) Descriptor() ([]byte, []int) {
-	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{61}
+	return file_nexora_control_v1_control_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *OdohKey) GetSeed() []byte {
@@ -5856,8 +5911,7 @@ const file_nexora_control_v1_control_proto_rawDesc = "" +
 	"\todoh_keys\x18\x84\a \x01(\v2\x1b.nexora.control.v1.OdohKeysH\x00R\bodohKeysB\x05\n" +
 	"\x03msg\"5\n" +
 	"\fVersionAhead\x12%\n" +
-	"\x0eserver_version\x18\x01 \x01(\x04R\rserverVersion\"\xe8\n" +
-	"\n" +
+	"\x0eserver_version\x18\x01 \x01(\x04R\rserverVersion\"\xbb\v\n" +
 	"\x0eConfigSnapshot\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x04R\aversion\x12&\n" +
 	"\x0fcreated_unix_ms\x18\x02 \x01(\x03R\rcreatedUnixMs\x12=\n" +
@@ -5884,7 +5938,10 @@ const file_nexora_control_v1_control_proto_rawDesc = "" +
 	"\x04mdns\x18\x84\a \x01(\v2\x1d.nexora.control.v1.MdnsConfigR\x04mdns\x122\n" +
 	"\x04odoh\x18\x85\a \x01(\v2\x1d.nexora.control.v1.OdohConfigR\x04odoh\x124\n" +
 	"\x15required_capabilities\x18\xf8\n" +
-	" \x03(\tR\x14requiredCapabilities\"u\n" +
+	" \x03(\tR\x14requiredCapabilities\x12Q\n" +
+	"\x11rebind_protection\x18\xdc\v \x01(\v2#.nexora.control.v1.RebindProtectionR\x10rebindProtection\"7\n" +
+	"\x10RebindProtection\x12#\n" +
+	"\rallow_domains\x18\x01 \x03(\tR\fallowDomains\"u\n" +
 	"\x0eResolverConfig\x12?\n" +
 	"\bstrategy\x18\x01 \x01(\x0e2#.nexora.control.v1.UpstreamStrategyR\bstrategy\x12\"\n" +
 	"\fparallel_max\x18\xbc\x05 \x01(\rR\vparallelMax\"\xa9\x01\n" +
@@ -6356,7 +6413,7 @@ func file_nexora_control_v1_control_proto_rawDescGZIP() []byte {
 }
 
 var file_nexora_control_v1_control_proto_enumTypes = make([]protoimpl.EnumInfo, 14)
-var file_nexora_control_v1_control_proto_msgTypes = make([]protoimpl.MessageInfo, 69)
+var file_nexora_control_v1_control_proto_msgTypes = make([]protoimpl.MessageInfo, 70)
 var file_nexora_control_v1_control_proto_goTypes = []any{
 	(UpstreamStrategy)(0),          // 0: nexora.control.v1.UpstreamStrategy
 	(UpstreamProtocol)(0),          // 1: nexora.control.v1.UpstreamProtocol
@@ -6381,168 +6438,170 @@ var file_nexora_control_v1_control_proto_goTypes = []any{
 	(*ServerMessage)(nil),          // 20: nexora.control.v1.ServerMessage
 	(*VersionAhead)(nil),           // 21: nexora.control.v1.VersionAhead
 	(*ConfigSnapshot)(nil),         // 22: nexora.control.v1.ConfigSnapshot
-	(*ResolverConfig)(nil),         // 23: nexora.control.v1.ResolverConfig
-	(*CacheConfig)(nil),            // 24: nexora.control.v1.CacheConfig
-	(*Upstream)(nil),               // 25: nexora.control.v1.Upstream
-	(*BlobRef)(nil),                // 26: nexora.control.v1.BlobRef
-	(*FilterConfig)(nil),           // 27: nexora.control.v1.FilterConfig
-	(*TelemetryConfig)(nil),        // 28: nexora.control.v1.TelemetryConfig
-	(*GetBlobRequest)(nil),         // 29: nexora.control.v1.GetBlobRequest
-	(*BlobChunk)(nil),              // 30: nexora.control.v1.BlobChunk
-	(*UpstreamStatus)(nil),         // 31: nexora.control.v1.UpstreamStatus
-	(*Stats)(nil),                  // 32: nexora.control.v1.Stats
-	(*PolicyGroup)(nil),            // 33: nexora.control.v1.PolicyGroup
-	(*RewriteRule)(nil),            // 34: nexora.control.v1.RewriteRule
-	(*RewriteSet)(nil),             // 35: nexora.control.v1.RewriteSet
-	(*TlsMaterial)(nil),            // 36: nexora.control.v1.TlsMaterial
-	(*TlsMaterialResult)(nil),      // 37: nexora.control.v1.TlsMaterialResult
-	(*RootHint)(nil),               // 38: nexora.control.v1.RootHint
-	(*RecursionConfig)(nil),        // 39: nexora.control.v1.RecursionConfig
-	(*ForwardZone)(nil),            // 40: nexora.control.v1.ForwardZone
-	(*TrustAnchor)(nil),            // 41: nexora.control.v1.TrustAnchor
-	(*NegativeTrustAnchor)(nil),    // 42: nexora.control.v1.NegativeTrustAnchor
-	(*DnssecConfig)(nil),           // 43: nexora.control.v1.DnssecConfig
-	(*RpzFileSource)(nil),          // 44: nexora.control.v1.RpzFileSource
-	(*RpzTransferSource)(nil),      // 45: nexora.control.v1.RpzTransferSource
-	(*RpzZone)(nil),                // 46: nexora.control.v1.RpzZone
-	(*RpzTsigKey)(nil),             // 47: nexora.control.v1.RpzTsigKey
-	(*RpzTsigKeys)(nil),            // 48: nexora.control.v1.RpzTsigKeys
-	(*RecursionStats)(nil),         // 49: nexora.control.v1.RecursionStats
-	(*TrustAnchorStatus)(nil),      // 50: nexora.control.v1.TrustAnchorStatus
-	(*DnssecStats)(nil),            // 51: nexora.control.v1.DnssecStats
-	(*RpzZoneStatus)(nil),          // 52: nexora.control.v1.RpzZoneStatus
-	(*ZoneDelta)(nil),              // 53: nexora.control.v1.ZoneDelta
-	(*TransferPolicy)(nil),         // 54: nexora.control.v1.TransferPolicy
-	(*NotifyTarget)(nil),           // 55: nexora.control.v1.NotifyTarget
-	(*AuthZone)(nil),               // 56: nexora.control.v1.AuthZone
-	(*TsigSecret)(nil),             // 57: nexora.control.v1.TsigSecret
-	(*KeyMaterial)(nil),            // 58: nexora.control.v1.KeyMaterial
-	(*NotifyReceived)(nil),         // 59: nexora.control.v1.NotifyReceived
-	(*UpdateRequest)(nil),          // 60: nexora.control.v1.UpdateRequest
-	(*UpdateResult)(nil),           // 61: nexora.control.v1.UpdateResult
-	(*CertificateRequest)(nil),     // 62: nexora.control.v1.CertificateRequest
-	(*CertificateIssued)(nil),      // 63: nexora.control.v1.CertificateIssued
-	(*RenewCertificate)(nil),       // 64: nexora.control.v1.RenewCertificate
-	(*FilterListRef)(nil),          // 65: nexora.control.v1.FilterListRef
-	(*FilterIndexStats)(nil),       // 66: nexora.control.v1.FilterIndexStats
-	(*LogRequest)(nil),             // 67: nexora.control.v1.LogRequest
-	(*LogLine)(nil),                // 68: nexora.control.v1.LogLine
-	(*LogBatch)(nil),               // 69: nexora.control.v1.LogBatch
-	(*RecursorCacheStats)(nil),     // 70: nexora.control.v1.RecursorCacheStats
-	(*MdnsConfig)(nil),             // 71: nexora.control.v1.MdnsConfig
-	(*OdohConfig)(nil),             // 72: nexora.control.v1.OdohConfig
-	(*OdohProxyTarget)(nil),        // 73: nexora.control.v1.OdohProxyTarget
-	(*OdohKeys)(nil),               // 74: nexora.control.v1.OdohKeys
-	(*OdohKey)(nil),                // 75: nexora.control.v1.OdohKey
-	nil,                            // 76: nexora.control.v1.Stats.ExportDroppedTotalEntry
-	nil,                            // 77: nexora.control.v1.Stats.QueriesByRcodeEntry
-	nil,                            // 78: nexora.control.v1.Stats.QueriesByTransportEntry
-	nil,                            // 79: nexora.control.v1.Stats.AnswersByRouteEntry
-	nil,                            // 80: nexora.control.v1.Stats.OpenConnectionsEntry
-	nil,                            // 81: nexora.control.v1.Stats.AclRefusedEntry
-	nil,                            // 82: nexora.control.v1.FilterIndexStats.BlockedByCategoryEntry
+	(*RebindProtection)(nil),       // 23: nexora.control.v1.RebindProtection
+	(*ResolverConfig)(nil),         // 24: nexora.control.v1.ResolverConfig
+	(*CacheConfig)(nil),            // 25: nexora.control.v1.CacheConfig
+	(*Upstream)(nil),               // 26: nexora.control.v1.Upstream
+	(*BlobRef)(nil),                // 27: nexora.control.v1.BlobRef
+	(*FilterConfig)(nil),           // 28: nexora.control.v1.FilterConfig
+	(*TelemetryConfig)(nil),        // 29: nexora.control.v1.TelemetryConfig
+	(*GetBlobRequest)(nil),         // 30: nexora.control.v1.GetBlobRequest
+	(*BlobChunk)(nil),              // 31: nexora.control.v1.BlobChunk
+	(*UpstreamStatus)(nil),         // 32: nexora.control.v1.UpstreamStatus
+	(*Stats)(nil),                  // 33: nexora.control.v1.Stats
+	(*PolicyGroup)(nil),            // 34: nexora.control.v1.PolicyGroup
+	(*RewriteRule)(nil),            // 35: nexora.control.v1.RewriteRule
+	(*RewriteSet)(nil),             // 36: nexora.control.v1.RewriteSet
+	(*TlsMaterial)(nil),            // 37: nexora.control.v1.TlsMaterial
+	(*TlsMaterialResult)(nil),      // 38: nexora.control.v1.TlsMaterialResult
+	(*RootHint)(nil),               // 39: nexora.control.v1.RootHint
+	(*RecursionConfig)(nil),        // 40: nexora.control.v1.RecursionConfig
+	(*ForwardZone)(nil),            // 41: nexora.control.v1.ForwardZone
+	(*TrustAnchor)(nil),            // 42: nexora.control.v1.TrustAnchor
+	(*NegativeTrustAnchor)(nil),    // 43: nexora.control.v1.NegativeTrustAnchor
+	(*DnssecConfig)(nil),           // 44: nexora.control.v1.DnssecConfig
+	(*RpzFileSource)(nil),          // 45: nexora.control.v1.RpzFileSource
+	(*RpzTransferSource)(nil),      // 46: nexora.control.v1.RpzTransferSource
+	(*RpzZone)(nil),                // 47: nexora.control.v1.RpzZone
+	(*RpzTsigKey)(nil),             // 48: nexora.control.v1.RpzTsigKey
+	(*RpzTsigKeys)(nil),            // 49: nexora.control.v1.RpzTsigKeys
+	(*RecursionStats)(nil),         // 50: nexora.control.v1.RecursionStats
+	(*TrustAnchorStatus)(nil),      // 51: nexora.control.v1.TrustAnchorStatus
+	(*DnssecStats)(nil),            // 52: nexora.control.v1.DnssecStats
+	(*RpzZoneStatus)(nil),          // 53: nexora.control.v1.RpzZoneStatus
+	(*ZoneDelta)(nil),              // 54: nexora.control.v1.ZoneDelta
+	(*TransferPolicy)(nil),         // 55: nexora.control.v1.TransferPolicy
+	(*NotifyTarget)(nil),           // 56: nexora.control.v1.NotifyTarget
+	(*AuthZone)(nil),               // 57: nexora.control.v1.AuthZone
+	(*TsigSecret)(nil),             // 58: nexora.control.v1.TsigSecret
+	(*KeyMaterial)(nil),            // 59: nexora.control.v1.KeyMaterial
+	(*NotifyReceived)(nil),         // 60: nexora.control.v1.NotifyReceived
+	(*UpdateRequest)(nil),          // 61: nexora.control.v1.UpdateRequest
+	(*UpdateResult)(nil),           // 62: nexora.control.v1.UpdateResult
+	(*CertificateRequest)(nil),     // 63: nexora.control.v1.CertificateRequest
+	(*CertificateIssued)(nil),      // 64: nexora.control.v1.CertificateIssued
+	(*RenewCertificate)(nil),       // 65: nexora.control.v1.RenewCertificate
+	(*FilterListRef)(nil),          // 66: nexora.control.v1.FilterListRef
+	(*FilterIndexStats)(nil),       // 67: nexora.control.v1.FilterIndexStats
+	(*LogRequest)(nil),             // 68: nexora.control.v1.LogRequest
+	(*LogLine)(nil),                // 69: nexora.control.v1.LogLine
+	(*LogBatch)(nil),               // 70: nexora.control.v1.LogBatch
+	(*RecursorCacheStats)(nil),     // 71: nexora.control.v1.RecursorCacheStats
+	(*MdnsConfig)(nil),             // 72: nexora.control.v1.MdnsConfig
+	(*OdohConfig)(nil),             // 73: nexora.control.v1.OdohConfig
+	(*OdohProxyTarget)(nil),        // 74: nexora.control.v1.OdohProxyTarget
+	(*OdohKeys)(nil),               // 75: nexora.control.v1.OdohKeys
+	(*OdohKey)(nil),                // 76: nexora.control.v1.OdohKey
+	nil,                            // 77: nexora.control.v1.Stats.ExportDroppedTotalEntry
+	nil,                            // 78: nexora.control.v1.Stats.QueriesByRcodeEntry
+	nil,                            // 79: nexora.control.v1.Stats.QueriesByTransportEntry
+	nil,                            // 80: nexora.control.v1.Stats.AnswersByRouteEntry
+	nil,                            // 81: nexora.control.v1.Stats.OpenConnectionsEntry
+	nil,                            // 82: nexora.control.v1.Stats.AclRefusedEntry
+	nil,                            // 83: nexora.control.v1.FilterIndexStats.BlockedByCategoryEntry
 }
 var file_nexora_control_v1_control_proto_depIdxs = []int32{
 	17, // 0: nexora.control.v1.EngineMessage.hello:type_name -> nexora.control.v1.Hello
 	18, // 1: nexora.control.v1.EngineMessage.applied:type_name -> nexora.control.v1.Applied
 	19, // 2: nexora.control.v1.EngineMessage.rejected:type_name -> nexora.control.v1.Rejected
-	32, // 3: nexora.control.v1.EngineMessage.stats:type_name -> nexora.control.v1.Stats
-	37, // 4: nexora.control.v1.EngineMessage.tls_material_result:type_name -> nexora.control.v1.TlsMaterialResult
-	59, // 5: nexora.control.v1.EngineMessage.notify_received:type_name -> nexora.control.v1.NotifyReceived
-	60, // 6: nexora.control.v1.EngineMessage.update_request:type_name -> nexora.control.v1.UpdateRequest
-	62, // 7: nexora.control.v1.EngineMessage.cert_request:type_name -> nexora.control.v1.CertificateRequest
-	69, // 8: nexora.control.v1.EngineMessage.log_batch:type_name -> nexora.control.v1.LogBatch
+	33, // 3: nexora.control.v1.EngineMessage.stats:type_name -> nexora.control.v1.Stats
+	38, // 4: nexora.control.v1.EngineMessage.tls_material_result:type_name -> nexora.control.v1.TlsMaterialResult
+	60, // 5: nexora.control.v1.EngineMessage.notify_received:type_name -> nexora.control.v1.NotifyReceived
+	61, // 6: nexora.control.v1.EngineMessage.update_request:type_name -> nexora.control.v1.UpdateRequest
+	63, // 7: nexora.control.v1.EngineMessage.cert_request:type_name -> nexora.control.v1.CertificateRequest
+	70, // 8: nexora.control.v1.EngineMessage.log_batch:type_name -> nexora.control.v1.LogBatch
 	22, // 9: nexora.control.v1.ServerMessage.snapshot:type_name -> nexora.control.v1.ConfigSnapshot
 	21, // 10: nexora.control.v1.ServerMessage.version_ahead:type_name -> nexora.control.v1.VersionAhead
-	48, // 11: nexora.control.v1.ServerMessage.rpz_tsig_keys:type_name -> nexora.control.v1.RpzTsigKeys
-	36, // 12: nexora.control.v1.ServerMessage.tls_material:type_name -> nexora.control.v1.TlsMaterial
-	58, // 13: nexora.control.v1.ServerMessage.key_material:type_name -> nexora.control.v1.KeyMaterial
-	61, // 14: nexora.control.v1.ServerMessage.update_result:type_name -> nexora.control.v1.UpdateResult
-	63, // 15: nexora.control.v1.ServerMessage.cert_issued:type_name -> nexora.control.v1.CertificateIssued
-	64, // 16: nexora.control.v1.ServerMessage.renew_certificate:type_name -> nexora.control.v1.RenewCertificate
-	67, // 17: nexora.control.v1.ServerMessage.log_request:type_name -> nexora.control.v1.LogRequest
-	74, // 18: nexora.control.v1.ServerMessage.odoh_keys:type_name -> nexora.control.v1.OdohKeys
-	23, // 19: nexora.control.v1.ConfigSnapshot.resolver:type_name -> nexora.control.v1.ResolverConfig
-	24, // 20: nexora.control.v1.ConfigSnapshot.cache:type_name -> nexora.control.v1.CacheConfig
-	25, // 21: nexora.control.v1.ConfigSnapshot.upstreams:type_name -> nexora.control.v1.Upstream
-	27, // 22: nexora.control.v1.ConfigSnapshot.filter:type_name -> nexora.control.v1.FilterConfig
-	28, // 23: nexora.control.v1.ConfigSnapshot.telemetry:type_name -> nexora.control.v1.TelemetryConfig
-	33, // 24: nexora.control.v1.ConfigSnapshot.policy_groups:type_name -> nexora.control.v1.PolicyGroup
-	35, // 25: nexora.control.v1.ConfigSnapshot.rewrite_sets:type_name -> nexora.control.v1.RewriteSet
+	49, // 11: nexora.control.v1.ServerMessage.rpz_tsig_keys:type_name -> nexora.control.v1.RpzTsigKeys
+	37, // 12: nexora.control.v1.ServerMessage.tls_material:type_name -> nexora.control.v1.TlsMaterial
+	59, // 13: nexora.control.v1.ServerMessage.key_material:type_name -> nexora.control.v1.KeyMaterial
+	62, // 14: nexora.control.v1.ServerMessage.update_result:type_name -> nexora.control.v1.UpdateResult
+	64, // 15: nexora.control.v1.ServerMessage.cert_issued:type_name -> nexora.control.v1.CertificateIssued
+	65, // 16: nexora.control.v1.ServerMessage.renew_certificate:type_name -> nexora.control.v1.RenewCertificate
+	68, // 17: nexora.control.v1.ServerMessage.log_request:type_name -> nexora.control.v1.LogRequest
+	75, // 18: nexora.control.v1.ServerMessage.odoh_keys:type_name -> nexora.control.v1.OdohKeys
+	24, // 19: nexora.control.v1.ConfigSnapshot.resolver:type_name -> nexora.control.v1.ResolverConfig
+	25, // 20: nexora.control.v1.ConfigSnapshot.cache:type_name -> nexora.control.v1.CacheConfig
+	26, // 21: nexora.control.v1.ConfigSnapshot.upstreams:type_name -> nexora.control.v1.Upstream
+	28, // 22: nexora.control.v1.ConfigSnapshot.filter:type_name -> nexora.control.v1.FilterConfig
+	29, // 23: nexora.control.v1.ConfigSnapshot.telemetry:type_name -> nexora.control.v1.TelemetryConfig
+	34, // 24: nexora.control.v1.ConfigSnapshot.policy_groups:type_name -> nexora.control.v1.PolicyGroup
+	36, // 25: nexora.control.v1.ConfigSnapshot.rewrite_sets:type_name -> nexora.control.v1.RewriteSet
 	4,  // 26: nexora.control.v1.ConfigSnapshot.resolution_mode:type_name -> nexora.control.v1.ResolutionMode
-	39, // 27: nexora.control.v1.ConfigSnapshot.recursion:type_name -> nexora.control.v1.RecursionConfig
-	40, // 28: nexora.control.v1.ConfigSnapshot.forward_zones:type_name -> nexora.control.v1.ForwardZone
-	43, // 29: nexora.control.v1.ConfigSnapshot.dnssec:type_name -> nexora.control.v1.DnssecConfig
-	46, // 30: nexora.control.v1.ConfigSnapshot.rpz_zones:type_name -> nexora.control.v1.RpzZone
-	56, // 31: nexora.control.v1.ConfigSnapshot.auth_zones:type_name -> nexora.control.v1.AuthZone
-	71, // 32: nexora.control.v1.ConfigSnapshot.mdns:type_name -> nexora.control.v1.MdnsConfig
-	72, // 33: nexora.control.v1.ConfigSnapshot.odoh:type_name -> nexora.control.v1.OdohConfig
-	0,  // 34: nexora.control.v1.ResolverConfig.strategy:type_name -> nexora.control.v1.UpstreamStrategy
-	1,  // 35: nexora.control.v1.Upstream.protocol:type_name -> nexora.control.v1.UpstreamProtocol
-	26, // 36: nexora.control.v1.FilterConfig.blocklists:type_name -> nexora.control.v1.BlobRef
-	26, // 37: nexora.control.v1.FilterConfig.allowlists:type_name -> nexora.control.v1.BlobRef
-	2,  // 38: nexora.control.v1.FilterConfig.block_mode:type_name -> nexora.control.v1.BlockMode
-	65, // 39: nexora.control.v1.FilterConfig.blocklist_refs:type_name -> nexora.control.v1.FilterListRef
-	65, // 40: nexora.control.v1.FilterConfig.allowlist_refs:type_name -> nexora.control.v1.FilterListRef
-	31, // 41: nexora.control.v1.Stats.upstreams:type_name -> nexora.control.v1.UpstreamStatus
-	76, // 42: nexora.control.v1.Stats.export_dropped_total:type_name -> nexora.control.v1.Stats.ExportDroppedTotalEntry
-	49, // 43: nexora.control.v1.Stats.recursion:type_name -> nexora.control.v1.RecursionStats
-	51, // 44: nexora.control.v1.Stats.dnssec:type_name -> nexora.control.v1.DnssecStats
-	52, // 45: nexora.control.v1.Stats.rpz_zones:type_name -> nexora.control.v1.RpzZoneStatus
-	66, // 46: nexora.control.v1.Stats.filter_index:type_name -> nexora.control.v1.FilterIndexStats
-	77, // 47: nexora.control.v1.Stats.queries_by_rcode:type_name -> nexora.control.v1.Stats.QueriesByRcodeEntry
-	78, // 48: nexora.control.v1.Stats.queries_by_transport:type_name -> nexora.control.v1.Stats.QueriesByTransportEntry
-	79, // 49: nexora.control.v1.Stats.answers_by_route:type_name -> nexora.control.v1.Stats.AnswersByRouteEntry
-	80, // 50: nexora.control.v1.Stats.open_connections:type_name -> nexora.control.v1.Stats.OpenConnectionsEntry
-	81, // 51: nexora.control.v1.Stats.acl_refused:type_name -> nexora.control.v1.Stats.AclRefusedEntry
-	70, // 52: nexora.control.v1.Stats.recursor_cache:type_name -> nexora.control.v1.RecursorCacheStats
-	26, // 53: nexora.control.v1.PolicyGroup.blocklists:type_name -> nexora.control.v1.BlobRef
-	65, // 54: nexora.control.v1.PolicyGroup.blocklist_refs:type_name -> nexora.control.v1.FilterListRef
-	3,  // 55: nexora.control.v1.RewriteRule.type:type_name -> nexora.control.v1.RewriteType
-	34, // 56: nexora.control.v1.RewriteSet.rules:type_name -> nexora.control.v1.RewriteRule
-	38, // 57: nexora.control.v1.RecursionConfig.root_hints:type_name -> nexora.control.v1.RootHint
-	41, // 58: nexora.control.v1.DnssecConfig.trust_anchors:type_name -> nexora.control.v1.TrustAnchor
-	42, // 59: nexora.control.v1.DnssecConfig.negative_trust_anchors:type_name -> nexora.control.v1.NegativeTrustAnchor
-	26, // 60: nexora.control.v1.RpzFileSource.blob:type_name -> nexora.control.v1.BlobRef
-	6,  // 61: nexora.control.v1.RpzTransferSource.tsig_algorithm:type_name -> nexora.control.v1.TsigAlgorithm
-	11, // 62: nexora.control.v1.RpzTransferSource.zonemd_verify:type_name -> nexora.control.v1.ZonemdVerify
-	44, // 63: nexora.control.v1.RpzZone.file:type_name -> nexora.control.v1.RpzFileSource
-	45, // 64: nexora.control.v1.RpzZone.transfer:type_name -> nexora.control.v1.RpzTransferSource
-	5,  // 65: nexora.control.v1.RpzZone.policy_override:type_name -> nexora.control.v1.RpzPolicyOverride
-	6,  // 66: nexora.control.v1.RpzTsigKey.algorithm:type_name -> nexora.control.v1.TsigAlgorithm
-	47, // 67: nexora.control.v1.RpzTsigKeys.keys:type_name -> nexora.control.v1.RpzTsigKey
-	7,  // 68: nexora.control.v1.TrustAnchorStatus.state:type_name -> nexora.control.v1.TrustAnchorState
-	50, // 69: nexora.control.v1.DnssecStats.trust_anchors:type_name -> nexora.control.v1.TrustAnchorStatus
-	12, // 70: nexora.control.v1.RpzZoneStatus.zonemd:type_name -> nexora.control.v1.ZonemdStatus
-	26, // 71: nexora.control.v1.ZoneDelta.blob:type_name -> nexora.control.v1.BlobRef
-	8,  // 72: nexora.control.v1.AuthZone.kind:type_name -> nexora.control.v1.AuthZoneKind
-	26, // 73: nexora.control.v1.AuthZone.image:type_name -> nexora.control.v1.BlobRef
-	53, // 74: nexora.control.v1.AuthZone.deltas:type_name -> nexora.control.v1.ZoneDelta
-	54, // 75: nexora.control.v1.AuthZone.transfer:type_name -> nexora.control.v1.TransferPolicy
-	55, // 76: nexora.control.v1.AuthZone.notify:type_name -> nexora.control.v1.NotifyTarget
-	9,  // 77: nexora.control.v1.AuthZone.state:type_name -> nexora.control.v1.AuthViewState
-	6,  // 78: nexora.control.v1.TsigSecret.algorithm:type_name -> nexora.control.v1.TsigAlgorithm
-	57, // 79: nexora.control.v1.KeyMaterial.tsig_keys:type_name -> nexora.control.v1.TsigSecret
-	13, // 80: nexora.control.v1.CertificateRequest.reason:type_name -> nexora.control.v1.CertificateRequest.Reason
-	13, // 81: nexora.control.v1.RenewCertificate.reason:type_name -> nexora.control.v1.CertificateRequest.Reason
-	26, // 82: nexora.control.v1.FilterListRef.blob:type_name -> nexora.control.v1.BlobRef
-	82, // 83: nexora.control.v1.FilterIndexStats.blocked_by_category:type_name -> nexora.control.v1.FilterIndexStats.BlockedByCategoryEntry
-	10, // 84: nexora.control.v1.LogRequest.min_level:type_name -> nexora.control.v1.LogLevel
-	10, // 85: nexora.control.v1.LogLine.level:type_name -> nexora.control.v1.LogLevel
-	68, // 86: nexora.control.v1.LogBatch.lines:type_name -> nexora.control.v1.LogLine
-	73, // 87: nexora.control.v1.OdohConfig.proxy_targets:type_name -> nexora.control.v1.OdohProxyTarget
-	75, // 88: nexora.control.v1.OdohKeys.keys:type_name -> nexora.control.v1.OdohKey
-	14, // 89: nexora.control.v1.EngineControl.Enroll:input_type -> nexora.control.v1.EnrollRequest
-	16, // 90: nexora.control.v1.EngineControl.Connect:input_type -> nexora.control.v1.EngineMessage
-	29, // 91: nexora.control.v1.EngineControl.GetBlob:input_type -> nexora.control.v1.GetBlobRequest
-	15, // 92: nexora.control.v1.EngineControl.Enroll:output_type -> nexora.control.v1.EnrollResponse
-	20, // 93: nexora.control.v1.EngineControl.Connect:output_type -> nexora.control.v1.ServerMessage
-	30, // 94: nexora.control.v1.EngineControl.GetBlob:output_type -> nexora.control.v1.BlobChunk
-	92, // [92:95] is the sub-list for method output_type
-	89, // [89:92] is the sub-list for method input_type
-	89, // [89:89] is the sub-list for extension type_name
-	89, // [89:89] is the sub-list for extension extendee
-	0,  // [0:89] is the sub-list for field type_name
+	40, // 27: nexora.control.v1.ConfigSnapshot.recursion:type_name -> nexora.control.v1.RecursionConfig
+	41, // 28: nexora.control.v1.ConfigSnapshot.forward_zones:type_name -> nexora.control.v1.ForwardZone
+	44, // 29: nexora.control.v1.ConfigSnapshot.dnssec:type_name -> nexora.control.v1.DnssecConfig
+	47, // 30: nexora.control.v1.ConfigSnapshot.rpz_zones:type_name -> nexora.control.v1.RpzZone
+	57, // 31: nexora.control.v1.ConfigSnapshot.auth_zones:type_name -> nexora.control.v1.AuthZone
+	72, // 32: nexora.control.v1.ConfigSnapshot.mdns:type_name -> nexora.control.v1.MdnsConfig
+	73, // 33: nexora.control.v1.ConfigSnapshot.odoh:type_name -> nexora.control.v1.OdohConfig
+	23, // 34: nexora.control.v1.ConfigSnapshot.rebind_protection:type_name -> nexora.control.v1.RebindProtection
+	0,  // 35: nexora.control.v1.ResolverConfig.strategy:type_name -> nexora.control.v1.UpstreamStrategy
+	1,  // 36: nexora.control.v1.Upstream.protocol:type_name -> nexora.control.v1.UpstreamProtocol
+	27, // 37: nexora.control.v1.FilterConfig.blocklists:type_name -> nexora.control.v1.BlobRef
+	27, // 38: nexora.control.v1.FilterConfig.allowlists:type_name -> nexora.control.v1.BlobRef
+	2,  // 39: nexora.control.v1.FilterConfig.block_mode:type_name -> nexora.control.v1.BlockMode
+	66, // 40: nexora.control.v1.FilterConfig.blocklist_refs:type_name -> nexora.control.v1.FilterListRef
+	66, // 41: nexora.control.v1.FilterConfig.allowlist_refs:type_name -> nexora.control.v1.FilterListRef
+	32, // 42: nexora.control.v1.Stats.upstreams:type_name -> nexora.control.v1.UpstreamStatus
+	77, // 43: nexora.control.v1.Stats.export_dropped_total:type_name -> nexora.control.v1.Stats.ExportDroppedTotalEntry
+	50, // 44: nexora.control.v1.Stats.recursion:type_name -> nexora.control.v1.RecursionStats
+	52, // 45: nexora.control.v1.Stats.dnssec:type_name -> nexora.control.v1.DnssecStats
+	53, // 46: nexora.control.v1.Stats.rpz_zones:type_name -> nexora.control.v1.RpzZoneStatus
+	67, // 47: nexora.control.v1.Stats.filter_index:type_name -> nexora.control.v1.FilterIndexStats
+	78, // 48: nexora.control.v1.Stats.queries_by_rcode:type_name -> nexora.control.v1.Stats.QueriesByRcodeEntry
+	79, // 49: nexora.control.v1.Stats.queries_by_transport:type_name -> nexora.control.v1.Stats.QueriesByTransportEntry
+	80, // 50: nexora.control.v1.Stats.answers_by_route:type_name -> nexora.control.v1.Stats.AnswersByRouteEntry
+	81, // 51: nexora.control.v1.Stats.open_connections:type_name -> nexora.control.v1.Stats.OpenConnectionsEntry
+	82, // 52: nexora.control.v1.Stats.acl_refused:type_name -> nexora.control.v1.Stats.AclRefusedEntry
+	71, // 53: nexora.control.v1.Stats.recursor_cache:type_name -> nexora.control.v1.RecursorCacheStats
+	27, // 54: nexora.control.v1.PolicyGroup.blocklists:type_name -> nexora.control.v1.BlobRef
+	66, // 55: nexora.control.v1.PolicyGroup.blocklist_refs:type_name -> nexora.control.v1.FilterListRef
+	3,  // 56: nexora.control.v1.RewriteRule.type:type_name -> nexora.control.v1.RewriteType
+	35, // 57: nexora.control.v1.RewriteSet.rules:type_name -> nexora.control.v1.RewriteRule
+	39, // 58: nexora.control.v1.RecursionConfig.root_hints:type_name -> nexora.control.v1.RootHint
+	42, // 59: nexora.control.v1.DnssecConfig.trust_anchors:type_name -> nexora.control.v1.TrustAnchor
+	43, // 60: nexora.control.v1.DnssecConfig.negative_trust_anchors:type_name -> nexora.control.v1.NegativeTrustAnchor
+	27, // 61: nexora.control.v1.RpzFileSource.blob:type_name -> nexora.control.v1.BlobRef
+	6,  // 62: nexora.control.v1.RpzTransferSource.tsig_algorithm:type_name -> nexora.control.v1.TsigAlgorithm
+	11, // 63: nexora.control.v1.RpzTransferSource.zonemd_verify:type_name -> nexora.control.v1.ZonemdVerify
+	45, // 64: nexora.control.v1.RpzZone.file:type_name -> nexora.control.v1.RpzFileSource
+	46, // 65: nexora.control.v1.RpzZone.transfer:type_name -> nexora.control.v1.RpzTransferSource
+	5,  // 66: nexora.control.v1.RpzZone.policy_override:type_name -> nexora.control.v1.RpzPolicyOverride
+	6,  // 67: nexora.control.v1.RpzTsigKey.algorithm:type_name -> nexora.control.v1.TsigAlgorithm
+	48, // 68: nexora.control.v1.RpzTsigKeys.keys:type_name -> nexora.control.v1.RpzTsigKey
+	7,  // 69: nexora.control.v1.TrustAnchorStatus.state:type_name -> nexora.control.v1.TrustAnchorState
+	51, // 70: nexora.control.v1.DnssecStats.trust_anchors:type_name -> nexora.control.v1.TrustAnchorStatus
+	12, // 71: nexora.control.v1.RpzZoneStatus.zonemd:type_name -> nexora.control.v1.ZonemdStatus
+	27, // 72: nexora.control.v1.ZoneDelta.blob:type_name -> nexora.control.v1.BlobRef
+	8,  // 73: nexora.control.v1.AuthZone.kind:type_name -> nexora.control.v1.AuthZoneKind
+	27, // 74: nexora.control.v1.AuthZone.image:type_name -> nexora.control.v1.BlobRef
+	54, // 75: nexora.control.v1.AuthZone.deltas:type_name -> nexora.control.v1.ZoneDelta
+	55, // 76: nexora.control.v1.AuthZone.transfer:type_name -> nexora.control.v1.TransferPolicy
+	56, // 77: nexora.control.v1.AuthZone.notify:type_name -> nexora.control.v1.NotifyTarget
+	9,  // 78: nexora.control.v1.AuthZone.state:type_name -> nexora.control.v1.AuthViewState
+	6,  // 79: nexora.control.v1.TsigSecret.algorithm:type_name -> nexora.control.v1.TsigAlgorithm
+	58, // 80: nexora.control.v1.KeyMaterial.tsig_keys:type_name -> nexora.control.v1.TsigSecret
+	13, // 81: nexora.control.v1.CertificateRequest.reason:type_name -> nexora.control.v1.CertificateRequest.Reason
+	13, // 82: nexora.control.v1.RenewCertificate.reason:type_name -> nexora.control.v1.CertificateRequest.Reason
+	27, // 83: nexora.control.v1.FilterListRef.blob:type_name -> nexora.control.v1.BlobRef
+	83, // 84: nexora.control.v1.FilterIndexStats.blocked_by_category:type_name -> nexora.control.v1.FilterIndexStats.BlockedByCategoryEntry
+	10, // 85: nexora.control.v1.LogRequest.min_level:type_name -> nexora.control.v1.LogLevel
+	10, // 86: nexora.control.v1.LogLine.level:type_name -> nexora.control.v1.LogLevel
+	69, // 87: nexora.control.v1.LogBatch.lines:type_name -> nexora.control.v1.LogLine
+	74, // 88: nexora.control.v1.OdohConfig.proxy_targets:type_name -> nexora.control.v1.OdohProxyTarget
+	76, // 89: nexora.control.v1.OdohKeys.keys:type_name -> nexora.control.v1.OdohKey
+	14, // 90: nexora.control.v1.EngineControl.Enroll:input_type -> nexora.control.v1.EnrollRequest
+	16, // 91: nexora.control.v1.EngineControl.Connect:input_type -> nexora.control.v1.EngineMessage
+	30, // 92: nexora.control.v1.EngineControl.GetBlob:input_type -> nexora.control.v1.GetBlobRequest
+	15, // 93: nexora.control.v1.EngineControl.Enroll:output_type -> nexora.control.v1.EnrollResponse
+	20, // 94: nexora.control.v1.EngineControl.Connect:output_type -> nexora.control.v1.ServerMessage
+	31, // 95: nexora.control.v1.EngineControl.GetBlob:output_type -> nexora.control.v1.BlobChunk
+	93, // [93:96] is the sub-list for method output_type
+	90, // [90:93] is the sub-list for method input_type
+	90, // [90:90] is the sub-list for extension type_name
+	90, // [90:90] is the sub-list for extension extendee
+	0,  // [0:90] is the sub-list for field type_name
 }
 
 func init() { file_nexora_control_v1_control_proto_init() }
@@ -6573,7 +6632,7 @@ func file_nexora_control_v1_control_proto_init() {
 		(*ServerMessage_LogRequest)(nil),
 		(*ServerMessage_OdohKeys)(nil),
 	}
-	file_nexora_control_v1_control_proto_msgTypes[32].OneofWrappers = []any{
+	file_nexora_control_v1_control_proto_msgTypes[33].OneofWrappers = []any{
 		(*RpzZone_File)(nil),
 		(*RpzZone_Transfer)(nil),
 	}
@@ -6583,7 +6642,7 @@ func file_nexora_control_v1_control_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nexora_control_v1_control_proto_rawDesc), len(file_nexora_control_v1_control_proto_rawDesc)),
 			NumEnums:      14,
-			NumMessages:   69,
+			NumMessages:   70,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

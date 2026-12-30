@@ -797,6 +797,10 @@ fn note_answer(rec: &mut QueryRecord, ans: &dispatch::MissAnswer, forward: &Work
     if ans.rpz_action != 0 {
         rec.rpz_action = ans.rpz_action;
     }
+    if ans.rebind {
+        rec.filter = FilterOutcome::Blocked;
+        rec.filter_source = FilterSource::Rebind;
+    }
     if ans.rpz_zone != NO_RPZ_ZONE {
         rec.rpz_zone = ans.rpz_zone;
         rec.rpz_identity = ans.rpz_identity.clone();

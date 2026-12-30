@@ -121,6 +121,14 @@ message ConfigSnapshot {
   // the same origin more than once in auth_zones, which an old engine rejects as a duplicate origin
   // and so fails closed: it never serves a private view as the default one.
   repeated string required_capabilities = 1400;
+  // DNS rebinding protection; absent = off.
+  RebindProtection rebind_protection = 1500;
+}
+
+// Refuses answers from the global upstreams and from recursion that hold a private, loopback or
+// link-local address. Hosted zones, rewrites, forward zones and mDNS may hold them.
+message RebindProtection {
+  repeated string allow_domains = 1; // "home.example.": names at or below it may have such addresses
 }
 
 enum UpstreamStrategy {

@@ -55,6 +55,11 @@ pub fn validate_m3(s: &ConfigSnapshot) -> Result<(), String> {
         }
     }
     let mut zones = HashSet::new();
+    if let Some(r) = &s.rebind_protection {
+        for (i, d) in r.allow_domains.iter().enumerate() {
+            fqdn(d, &format!("rebind_protection.allow_domains[{i}]"))?;
+        }
+    }
     for (i, z) in s.forward_zones.iter().enumerate() {
         let lower = fqdn(&z.domain, &format!("forward_zones[{i}].domain"))?;
         if !zones.insert(lower.clone()) {

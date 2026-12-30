@@ -75,6 +75,8 @@ pub enum FilterSource {
     Rpz,
     Rewrite,
     Acl,
+    /// DNS rebinding protection.
+    Rebind,
 }
 
 impl FilterSource {
@@ -87,6 +89,7 @@ impl FilterSource {
             FilterSource::Rpz => "rpz",
             FilterSource::Rewrite => "rewrite",
             FilterSource::Acl => "acl",
+            FilterSource::Rebind => "rebind",
         }
     }
 }

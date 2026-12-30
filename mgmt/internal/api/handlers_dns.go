@@ -11,12 +11,14 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/piwi3910/nexora/mgmt/internal/auth"
+	"github.com/piwi3910/nexora/mgmt/internal/dnssecconf"
 	"github.com/piwi3910/nexora/mgmt/internal/snapshot"
 	"github.com/piwi3910/nexora/mgmt/internal/store"
 )
@@ -226,15 +228,20 @@ func (h *handlers) DeleteUpstream(ctx context.Context, req DeleteUpstreamRequest
 // ---- resolver settings ----
 
 const resolverColumns = `strategy, cache_max_bytes, cache_min_ttl, cache_max_ttl, cache_negative_max_ttl, cache_stale_window,
-	block_mode, block_ttl, otlp_endpoint, trace_sample_one_in, trace_slow_threshold_us, parallel_max, revision`
+	block_mode, block_ttl, otlp_endpoint, trace_sample_one_in, trace_slow_threshold_us, parallel_max,
+	rebind_protection, rebind_allow_domains, revision`
 
 func scanResolver(row pgx.Row) (ResolverSettings, error) {
 	var s ResolverSettings
 	var strategy, blockMode string
 	var parallelMax int
+	var rebind bool
+	var rebindAllow []string
 	err := row.Scan(&strategy, &s.CacheMaxBytes, &s.CacheMinTtl, &s.CacheMaxTtl, &s.CacheNegativeMaxTtl, &s.CacheStaleWindow,
-		&blockMode, &s.BlockTtl, &s.OtlpEndpoint, &s.TraceSampleOneIn, &s.TraceSlowThresholdUs, &parallelMax, &s.Revision)
+		&blockMode, &s.BlockTtl, &s.OtlpEndpoint, &s.TraceSampleOneIn, &s.TraceSlowThresholdUs, &parallelMax,
+		&rebind, &rebindAllow, &s.Revision)
 	s.Strategy, s.BlockMode, s.ParallelMax = ResolverSettingsStrategy(strategy), ResolverSettingsBlockMode(blockMode), &parallelMax
+	s.RebindProtection, s.RebindAllowDomains = &rebind, &rebindAllow
 	return s, store.MapError(err)
 }
 
@@ -257,6 +264,24 @@ func validateResolver(s ResolverSettings) error {
 	return nil
 }
 
+// canonicalDomains returns the distinct domains of in, fully qualified and lowercase; never nil.
+func canonicalDomains(in []string) ([]string, error) {
+	out := make([]string, 0, len(in))
+	for _, d := range in {
+		name, err := dnssecconf.ValidateDomain(strings.TrimSpace(d))
+		if err != nil {
+			return nil, err
+		}
+		if name == "." {
+			return nil, errors.New("the root would allow every name")
+		}
+		if !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	return out, nil
+}
+
 func (h *handlers) GetResolverSettings(ctx context.Context, _ GetResolverSettingsRequestObject) (GetResolverSettingsResponseObject, error) {
 	s, err := scanResolver(h.d.Store.Pool.QueryRow(ctx, "select "+resolverColumns+" from resolver_settings"))
 	if err != nil {
@@ -270,6 +295,13 @@ func (h *handlers) UpdateResolverSettings(ctx context.Context, req UpdateResolve
 	if err := validateResolver(in); err != nil {
 		return nil, err
 	}
+	var rebindAllow []string // nil leaves the stored list
+	if in.RebindAllowDomains != nil {
+		var err error
+		if rebindAllow, err = canonicalDomains(*in.RebindAllowDomains); err != nil {
+			return nil, invalid("rebind_allow_domains: %s", err)
+		}
+	}
 	var after ResolverSettings
 	err := h.mutate(ctx, func(tx pgx.Tx) (auth.Change, error) {
 		before, err := scanResolver(tx.QueryRow(ctx, "select "+resolverColumns+" from resolver_settings for update"))
@@ -282,9 +314,11 @@ func (h *handlers) UpdateResolverSettings(ctx context.Context, req UpdateResolve
 		after, err = scanResolver(tx.QueryRow(ctx, `update resolver_settings set strategy = $1, cache_max_bytes = $2,
 			cache_min_ttl = $3, cache_max_ttl = $4, cache_negative_max_ttl = $5, cache_stale_window = $6, block_mode = $7,
 			block_ttl = $8, otlp_endpoint = $9, trace_sample_one_in = $10, trace_slow_threshold_us = $11,
-			parallel_max = coalesce($12, parallel_max), revision = revision + 1, updated_at = now() returning `+resolverColumns,
+			parallel_max = coalesce($12, parallel_max), rebind_protection = coalesce($13, rebind_protection),
+			rebind_allow_domains = coalesce($14, rebind_allow_domains), revision = revision + 1, updated_at = now() returning `+resolverColumns,
 			string(in.Strategy), in.CacheMaxBytes, in.CacheMinTtl, in.CacheMaxTtl, in.CacheNegativeMaxTtl, in.CacheStaleWindow,
-			string(in.BlockMode), in.BlockTtl, strings.TrimSpace(in.OtlpEndpoint), in.TraceSampleOneIn, in.TraceSlowThresholdUs, in.ParallelMax))
+			string(in.BlockMode), in.BlockTtl, strings.TrimSpace(in.OtlpEndpoint), in.TraceSampleOneIn, in.TraceSlowThresholdUs, in.ParallelMax,
+			in.RebindProtection, rebindAllow))
 		return auth.Change{Action: "updateResolverSettings", TargetType: "resolver_settings", TargetID: "singleton", Before: before, After: after}, err
 	})
 	if err != nil {

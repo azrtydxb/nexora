@@ -1152,6 +1152,11 @@ fn register_recursor(reg: &mut Registry, rt: &Runtime, recursor: &RecursorState)
         counter(load(&m.resolution_failures)),
     );
     reg.register(
+        "nexora_rebind_blocked",
+        "Answers withheld by DNS rebinding protection",
+        counter(load(&m.rebind_blocked)),
+    );
+    reg.register(
         "nexora_recursor_infra_entries",
         "Servers in the infrastructure cache",
         ConstGauge::new(recursor.recursor.infra.len() as i64),

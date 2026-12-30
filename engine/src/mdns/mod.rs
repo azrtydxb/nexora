@@ -237,6 +237,7 @@ pub fn answer(q: &MissQuery<'_>, outcome: Outcome) -> Result<Vec<Record>, MissAn
         rpz_action: 0,
         rpz_zone: NO_RPZ_ZONE,
         rpz_identity: None,
+        rebind: false,
     })
 }
 

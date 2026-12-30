@@ -46,7 +46,7 @@ async fn net() -> FakeNet {
             origin: "public.",
             ip: Ipv4Addr::new(127, 0, 54, 3),
             behaviour: Behaviour::Normal,
-            text: format!("{SOA}@ 300 IN NS ns\nns 300 IN A 127.0.54.3\nwww 300 IN A 192.0.2.10\n"),
+            text: format!("{SOA}@ 300 IN NS ns\nns 300 IN A 127.0.54.3\nwww 300 IN A 192.0.2.10\nnas 300 IN A 192.168.1.5\nmix 300 IN A 192.0.2.11\nmix 300 IN A 10.0.0.1\nalias 300 IN CNAME nas\n"),
         },
         FakeZone {
             origin: "corp.",
@@ -423,4 +423,70 @@ async fn rpz_response_ip_trigger_and_local_data_cname_chase() {
     assert_eq!(m.answers[1].data, RData::A(A(Ipv4Addr::new(192, 0, 2, 10))));
     assert_eq!(c.ede.as_ref().map(|e| e.code), Some(4));
     assert!(!c.cacheable);
+}
+
+/// Answers every query for an A record with `ip`.
+struct FixedForwarder(Ipv4Addr);
+impl ForwardUpstream for FixedForwarder {
+    fn forward<'a>(&'a self, query: &'a [u8]) -> LocalBoxFuture<'a, Result<Bytes, String>> {
+        let mut m = Message::from_vec(query).unwrap();
+        m.metadata.message_type = MessageType::Response;
+        let name = m.queries[0].name().clone();
+        m.answers
+            .push(Record::from_rdata(name, 300, RData::A(A(self.0))));
+        let wire = Bytes::from(m.to_vec().unwrap());
+        Box::pin(async move { Ok(wire) })
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn rebind_protection_withholds_internal_addresses_from_outside() {
+    let net = net().await;
+    let dir = tempfile::tempdir().unwrap();
+    let state = RecursorState::new(Some(dir.path()));
+    let mut s = snapshot(proto::ResolutionMode::Recursive, net.port);
+    let off = ResolutionRuntime::build(&s, &no_blobs()).unwrap();
+    s.rebind_protection = Some(proto::RebindProtection::default());
+    let on = ResolutionRuntime::build(&s, &no_blobs()).unwrap();
+    assert_ne!(off.config_key, on.config_key, "cached answers must go");
+    s.rebind_protection.as_mut().unwrap().allow_domains = vec!["nas.public.".into()];
+    let allowed = ResolutionRuntime::build(&s, &no_blobs()).unwrap();
+    let up = NoUpstream(Cell::new(0));
+    // Runtime, name, whether the answer is withheld. A CNAME to an allowed name stays refused:
+    // the client believes it talks to the name it asked for.
+    for (rt, name, withheld) in [
+        (&off, "nas.public.", false),
+        (&on, "nas.public.", true),
+        (&on, "mix.public.", true),
+        (&on, "alias.public.", true),
+        (&on, "www.public.", false),
+        (&on, "www.corp.", false),
+        (&allowed, "nas.public.", false),
+        (&allowed, "alias.public.", true),
+    ] {
+        let w = query_wire(name);
+        let a = resolve_miss(rt, &state, &up, &q(name, &w, false)).await;
+        let m = Message::from_vec(&a.wire).unwrap();
+        assert_eq!(m.metadata.response_code, ResponseCode::NoError, "{name}");
+        assert_eq!(
+            (a.rebind, m.answers.is_empty()),
+            (withheld, withheld),
+            "{name}"
+        );
+        assert_eq!((a.cacheable, a.failed), (!withheld, false), "{name}");
+        assert_eq!(a.ede.map(|e| e.code), withheld.then_some(15), "{name}");
+    }
+    let blocked = &state.metrics.rebind_blocked;
+    assert_eq!(blocked.load(std::sync::atomic::Ordering::Relaxed), 4);
+
+    let mut s = snapshot(proto::ResolutionMode::Forward, 53);
+    s.rebind_protection = Some(proto::RebindProtection::default());
+    let rt = ResolutionRuntime::build(&s, &no_blobs()).unwrap();
+    let w = query_wire("www.public.");
+    for (ip, withheld) in [([192, 168, 1, 5], true), ([192, 0, 2, 10], false)] {
+        let up = FixedForwarder(ip.into());
+        let a = resolve_miss(&rt, &state, &up, &q("www.public.", &w, false)).await;
+        let m = Message::from_vec(&a.wire).unwrap();
+        assert_eq!((a.rebind, m.answers.is_empty()), (withheld, withheld));
+    }
 }
