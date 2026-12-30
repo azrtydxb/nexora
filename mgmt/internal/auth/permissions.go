@@ -50,6 +50,7 @@ var Permissions = map[string]Role{
 	"listUpstreams":            RoleViewer,
 	"getResolverSettings":      RoleViewer,
 	"getAccessControl":         RoleViewer,
+	"getDnsConfig":             RoleViewer,
 	"listFilterLists":          RoleViewer,
 	"listFilterCategories":     RoleViewer,
 	"getFilterList":            RoleViewer,
@@ -126,6 +127,7 @@ var Permissions = map[string]Role{
 	"updateOdohSettings": RoleOperator,
 	"rotateOdohKey":      RoleAdmin,
 
+	"applyDnsConfig":                RoleOperator, // changes only what operators may change one by one
 	"createUpstream":                RoleOperator,
 	"updateUpstream":                RoleOperator,
 	"deleteUpstream":                RoleOperator,

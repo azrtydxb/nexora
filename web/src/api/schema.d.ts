@@ -276,6 +276,28 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/dns-config": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Every resolver and filtering setting as one document */
+    get: operations["getDnsConfig"];
+    /**
+     * Check and apply resolver and filtering settings together
+     * @description All changes take effect as one config version, or none do. Sending the stored settings again
+     *     changes nothing.
+     */
+    put: operations["applyDnsConfig"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/access-control": {
     parameters: {
       query?: never;
@@ -2000,6 +2022,162 @@ export interface components {
       enabled: boolean;
       /** Format: int64 */
       revision: number;
+    };
+    DnsConfigUpstream: {
+      /** @description engine group name; omitted applies to every group */
+      engine_group?: string;
+      name: string;
+      /** @enum {string} */
+      protocol: "udp" | "tcp" | "dot" | "doh";
+      address?: string;
+      tls_server_name?: string;
+      doh_url?: string;
+      timeout_ms: number;
+      ca_certificate_pem?: string;
+      position: number;
+      enabled: boolean;
+    };
+    DnsConfigResolver: {
+      /** @enum {string} */
+      strategy: "ordered" | "fastest" | "parallel";
+      parallel_max?: number;
+      /** Format: int64 */
+      cache_max_bytes: number;
+      cache_min_ttl: number;
+      cache_max_ttl: number;
+      cache_negative_max_ttl: number;
+      cache_stale_window: number;
+      /** @enum {string} */
+      block_mode: "null_ip" | "nxdomain" | "refused";
+      block_ttl: number;
+      otlp_endpoint: string;
+      trace_sample_one_in: number;
+      trace_slow_threshold_us: number;
+    };
+    DnsConfigResolution: {
+      /** @enum {string} */
+      mode: "forward" | "recursive";
+      qname_minimisation: boolean;
+      aggressive_nsec: boolean;
+      max_upstream_queries: number;
+      max_delegation_depth: number;
+      authority_port: number;
+      /** Format: int64 */
+      recursor_cache_max_bytes: number;
+      root_hints: components["schemas"]["RootHint"][];
+    };
+    DnsConfigDnssec: {
+      validation: boolean;
+      validate_forwarded: boolean;
+      rfc5011: boolean;
+    };
+    DnsConfigAccess: {
+      allow_cidrs: string[];
+      authoritative_allow_cidrs: string[];
+    };
+    DnsConfigForwardZone: {
+      engine_group?: string;
+      domain: string;
+      addresses: string[];
+      validate: boolean;
+    };
+    DnsConfigFilterList: {
+      engine_group?: string;
+      name: string;
+      /** @enum {string} */
+      kind: "block" | "allow";
+      url: string;
+      refresh_interval_seconds: number;
+      enabled: boolean;
+    };
+    DnsConfigCategorySource: {
+      key: string;
+      enabled: boolean;
+    };
+    DnsConfigCategory: {
+      key: string;
+      /** @enum {string} */
+      mode: "off" | "groups" | "everyone";
+      /** @description sources left out keep their state */
+      sources?: components["schemas"]["DnsConfigCategorySource"][];
+    };
+    DnsConfigPolicyGroup: {
+      engine_group?: string;
+      name: string;
+      description?: string;
+      cidrs: string[];
+      /** @description names of custom block lists */
+      filter_lists?: string[];
+      category_keys?: string[];
+      allowlist?: string[];
+      safe_search?: components["schemas"]["SafeSearch"];
+    };
+    DnsConfigRewrite: {
+      engine_group?: string;
+      /** @description policy group name; omitted means global */
+      policy_group?: string;
+      /** @description Domain or *.domain */
+      name: string;
+      /** @enum {string} */
+      type: "A" | "AAAA" | "CNAME";
+      value: string;
+      /** @default 300 */
+      ttl: number;
+    };
+    /**
+     * @description The resolver and filtering settings by name, without ids or revisions, so that another system
+     *     can keep them in its own configuration file. A section left out of an update is unchanged; a
+     *     list that is sent replaces the stored one. Hosted zones, RPZ, trust anchors, TSIG keys, engine
+     *     groups, users and tokens are not part of it.
+     */
+    DnsConfig: {
+      resolver?: components["schemas"]["DnsConfigResolver"];
+      resolution?: components["schemas"]["DnsConfigResolution"];
+      dnssec?: components["schemas"]["DnsConfigDnssec"];
+      access_control?: components["schemas"]["DnsConfigAccess"];
+      safe_search?: components["schemas"]["SafeSearch"];
+      allowlist?: string[];
+      upstreams?: components["schemas"]["DnsConfigUpstream"][];
+      forward_zones?: components["schemas"]["DnsConfigForwardZone"][];
+      filter_lists?: components["schemas"]["DnsConfigFilterList"][];
+      /** @description a category left out of a list that is sent is switched off */
+      filter_categories?: components["schemas"]["DnsConfigCategory"][];
+      policy_groups?: components["schemas"]["DnsConfigPolicyGroup"][];
+      rewrites?: components["schemas"]["DnsConfigRewrite"][];
+    };
+    DnsConfigState: {
+      /** @description changes exactly when config changes */
+      digest: string;
+      /**
+       * Format: int64
+       * @description latest config version; also grows without a settings change, for example when a list is refreshed
+       */
+      version: number;
+      config: components["schemas"]["DnsConfig"];
+    };
+    DnsConfigApply: {
+      config: components["schemas"]["DnsConfig"];
+      /** @description refuse with 409 config_changed unless the stored settings still have this digest */
+      if_digest?: string;
+      /** @description check and report, but change nothing */
+      dry_run?: boolean;
+      /** @description accept enabling sources that are not free for commercial use */
+      acknowledge_license?: boolean;
+    };
+    DnsConfigChange: {
+      section: string;
+      /** @enum {string} */
+      action: "created" | "updated" | "deleted";
+      /** @description empty for a section without items */
+      name: string;
+    };
+    DnsConfigResult: {
+      digest: string;
+      /** Format: int64 */
+      version: number;
+      /** @description false for a dry run and when nothing changed */
+      applied: boolean;
+      changes: components["schemas"]["DnsConfigChange"][];
     };
     UpstreamInput: {
       /**
@@ -4669,6 +4847,53 @@ export interface operations {
       };
       400: components["responses"]["Error"];
       409: components["responses"]["Error"];
+    };
+  };
+  getDnsConfig: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description ok */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DnsConfigState"];
+        };
+      };
+    };
+  };
+  applyDnsConfig: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DnsConfigApply"];
+      };
+    };
+    responses: {
+      /** @description applied, checked (dry_run) or already in place */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DnsConfigResult"];
+        };
+      };
+      400: components["responses"]["Error"];
+      409: components["responses"]["Error"];
+      422: components["responses"]["Error"];
     };
   };
   getAccessControl: {

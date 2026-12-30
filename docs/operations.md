@@ -785,6 +785,40 @@ do. The theme follows the `nexora-theme` local storage key (`light`, `dark`, or
 absent for the system setting), which the framing page sets on the shared
 origin.
 
+## DNS settings as one document
+
+A system that keeps the DNS settings in its own configuration, such as a
+firewall with a config file, reads and writes them in one call. Names replace
+ids, so the document fits any installation and rebuilds an empty database.
+
+- `GET /api/v1/dns-config` (viewer) returns `config`, its `digest` and the
+  config `version`. Only a change of these settings changes the digest; the
+  version also grows when a list refresh publishes. Compare digests to notice a
+  change made in Nexora's own screens.
+- `PUT /api/v1/dns-config` (operator) applies `config` in one transaction: all
+  of it or nothing, as one config version with one audit entry. The answer
+  lists what was created, updated and deleted. A document that is already in
+  place publishes nothing (`applied: false`).
+
+| Field of `PUT`        | Meaning                                                               |
+| --------------------- | --------------------------------------------------------------------- |
+| `config`              | the settings; see below                                               |
+| `if_digest`           | refuse with 409 `config_changed` when the settings are not these      |
+| `dry_run`             | check everything and list the changes, but store nothing              |
+| `acknowledge_license` | accept the terms of catalog sources that need it, as the GUI asks for |
+
+Sections: `resolver`, `resolution`, `dnssec`, `access_control`, `safe_search`,
+`allowlist`, `upstreams`, `forward_zones`, `filter_lists`, `filter_categories`,
+`policy_groups` and `rewrites`. A section that is left out stays as it is. A
+list that is sent replaces the stored one: an item that is not in it is
+deleted, and a category that is not in it is switched off. An unknown field is
+refused. `GET` returns names in the stored spelling (`corp.example.`).
+
+Not in the document: hosted zones, RPZ, trust anchors, TSIG keys, catalog
+zones, ODoH, engine groups, users and API tokens. Engine groups that the
+document names must exist. A new block list is downloaded after the call, so it
+filters from its first refresh on.
+
 ## Access control
 
 Two client ACLs decide who may ask an engine what. Both are edited under

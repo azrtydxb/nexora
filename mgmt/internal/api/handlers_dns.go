@@ -24,7 +24,12 @@ import (
 var domainRE = regexp.MustCompile(`^[a-z0-9_-]+(\.[a-z0-9_-]+)*$`)
 
 // mutate publishes a config change made by the calling principal.
+// Inside a batch it only runs fn: the batch audits and publishes everything once.
 func (h *handlers) mutate(ctx context.Context, fn func(tx pgx.Tx) (auth.Change, error)) error {
+	if b := batchFrom(ctx); b != nil {
+		_, err := fn(b.tx)
+		return err
+	}
 	_, err := snapshot.Mutate(ctx, h.d.Store, h.d.Build, PrincipalFrom(ctx).Actor(), fn)
 	return err
 }
@@ -499,15 +504,25 @@ func (h *handlers) CreateFilterList(ctx context.Context, req CreateFilterListReq
 	if err != nil {
 		return nil, err
 	}
-	if h.d.RefreshFilterList != nil {
-		p, id := PrincipalFrom(ctx), after.Id.String()
-		go func() {
-			if err := h.d.RefreshFilterList(context.WithoutCancel(ctx), p, id); err != nil {
-				slog.Warn("initial filter list refresh", "id", id, "err", err)
-			}
-		}()
+	if b := batchFrom(ctx); b != nil {
+		b.newLists = append(b.newLists, after.Id)
+	} else {
+		h.refreshNewList(ctx, after.Id)
 	}
 	return CreateFilterList201JSONResponse(after), nil
+}
+
+// refreshNewList downloads a just created list in the background.
+func (h *handlers) refreshNewList(ctx context.Context, id uuid.UUID) {
+	if h.d.RefreshFilterList == nil {
+		return
+	}
+	p := PrincipalFrom(ctx)
+	go func() {
+		if err := h.d.RefreshFilterList(context.WithoutCancel(ctx), p, id.String()); err != nil {
+			slog.Warn("initial filter list refresh", "id", id, "err", err)
+		}
+	}()
 }
 
 func (h *handlers) UpdateFilterList(ctx context.Context, req UpdateFilterListRequestObject) (UpdateFilterListResponseObject, error) {
