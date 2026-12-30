@@ -343,7 +343,7 @@ components:
         mode: { type: string, enum: ["off", groups, everyone] }
         sources:
           type: array
-          description: "sources left out keep their state"
+          description: "the whole choice: a source that is left out is off. Without this field, the sources that the catalog enables by default are used; reads leave it out for them"
           items: { $ref: "#/components/schemas/DnsConfigCategorySource" }
     DnsConfigPolicyGroup:
       type: object

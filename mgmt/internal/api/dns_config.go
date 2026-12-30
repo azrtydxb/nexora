@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/piwi3910/nexora/mgmt/internal/auth"
+	"github.com/piwi3910/nexora/mgmt/internal/catalog"
 	"github.com/piwi3910/nexora/mgmt/internal/dnssecconf"
 	"github.com/piwi3910/nexora/mgmt/internal/fleet"
 	"github.com/piwi3910/nexora/mgmt/internal/snapshot"
@@ -239,6 +240,12 @@ func (h *handlers) readDNSConfig(ctx context.Context, q store.PolicyQuerier) (dn
 		return c.Key, ref{revision: c.Revision}, nil
 	}); err != nil {
 		return fail(err)
+	}
+	for i, c := range *st.doc.FilterCategories {
+		cat, _ := h.d.Catalog.Category(c.Key)
+		if slices.Equal(*c.Sources, categorySources(cat, nil)) {
+			(*st.doc.FilterCategories)[i].Sources = nil
+		}
 	}
 
 	groups, err := store.ListPolicyGroups(ctx, q)
@@ -799,6 +806,20 @@ func (a applier) filtering(ctx context.Context, want DnsConfig) error {
 	})
 }
 
+// categorySources is the state of every source of cat, in the order of the catalog: as chosen, or
+// without a choice as the catalog has it.
+func categorySources(cat catalog.Category, chosen *[]DnsConfigCategorySource) []DnsConfigCategorySource {
+	out := make([]DnsConfigCategorySource, 0, len(cat.Sources))
+	for _, s := range cat.Sources {
+		on := s.DefaultEnabled
+		if chosen != nil {
+			on = slices.Contains(*chosen, DnsConfigCategorySource{Key: s.Key, Enabled: true})
+		}
+		out = append(out, DnsConfigCategorySource{Key: s.Key, Enabled: on})
+	}
+	return out
+}
+
 // categories sets the catalog categories; the catalog fixes which exist, so one left out is off.
 func (a applier) categories(ctx context.Context, want *[]DnsConfigCategory) error {
 	if want == nil {
@@ -818,13 +839,19 @@ func (a applier) categories(ctx context.Context, want *[]DnsConfigCategory) erro
 		if !ok {
 			c = DnsConfigCategory{Key: have.Key, Mode: DnsConfigCategoryMode(store.CategoryOff)}
 		}
-		if c.Sources == nil {
-			c.Sources = &[]DnsConfigCategorySource{}
+		cat, _ := a.h.d.Catalog.Category(have.Key)
+		if c.Sources != nil {
+			for _, src := range *c.Sources {
+				if _, ok := a.h.d.Catalog.Source(have.Key, src.Key); !ok {
+					return coded(http.StatusUnprocessableEntity, "unknown_source", "%s: category %s has no source %s", secCategories, have.Key, src.Key)
+				}
+			}
 		}
-		changed := c.Mode != have.Mode || slices.ContainsFunc(*c.Sources, func(s DnsConfigCategorySource) bool { return !slices.Contains(*have.Sources, s) })
-		if !changed {
+		sources := categorySources(cat, c.Sources)
+		if c.Mode == have.Mode && slices.Equal(sources, categorySources(cat, have.Sources)) {
 			continue
 		}
+		c.Sources = &sources
 		body, err := recast[FilterCategoryUpdate](c, map[string]any{"revision": s.refs[have.Key].revision, "acknowledge_license": a.ack})
 		if err != nil {
 			return err
