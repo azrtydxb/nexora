@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 
 import { api, unwrap, type Schemas } from "@/api/client";
-import { useCan, useCurrentUser } from "@/auth/AuthProvider";
+import { signInLabel, useCan, useCurrentUser } from "@/auth/AuthProvider";
 import {
   ConfirmDialog,
   ErrorAlert,
@@ -131,11 +131,7 @@ export function UsersPage() {
                   </Badge>
                 </TableCell>
                 <TableCell className="py-2.5">
-                  {u.source === "oidc"
-                    ? "Identity provider"
-                    : u.source === "system"
-                      ? "System"
-                      : "Password"}
+                  {signInLabel(u.source)}
                 </TableCell>
                 <TableCell className="py-2.5">
                   {u.disabled ? (

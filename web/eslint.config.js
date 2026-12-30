@@ -19,6 +19,16 @@ export default tseslint.config(
     files: ["src/**/*.{ts,tsx}"],
   })),
   {
+    files: ["public/**/*.js"],
+    languageOptions: {
+      globals: {
+        document: "readonly",
+        localStorage: "readonly",
+        matchMedia: "readonly",
+      },
+    },
+  },
+  {
     files: ["scripts/**/*.mjs"],
     languageOptions: {
       globals: { URL: "readonly", console: "readonly", process: "readonly" },

@@ -531,7 +531,8 @@ One budget, `RecursionConfig.cache_max_bytes` (0 = 64 MiB, else 4 MiB..16 GiB), 
   `NEXORA_DATABASE_URL`, `NEXORA_HTTP_LISTEN` (`:8080`), `NEXORA_GRPC_LISTEN`
   (`:9443`), `NEXORA_CA_CERT_FILE`, `NEXORA_CA_KEY_FILE`,
   `NEXORA_GRPC_SERVER_NAMES` (comma-separated SANs for the gRPC server cert,
-  issued from the CA at start), `NEXORA_PUBLIC_URL`, `NEXORA_SECURE_COOKIES`
+  issued from the CA at start), `NEXORA_PUBLIC_URL` (its path is the base path),
+  `NEXORA_PROXY_AUTH_PUBLIC_KEY_FILE`, `NEXORA_SECURE_COOKIES`
   (`true`), `NEXORA_OIDC_ISSUER`, `NEXORA_OIDC_CLIENT_ID`,
   `NEXORA_OIDC_CLIENT_SECRET_FILE`, `NEXORA_OIDC_ADMIN_GROUP`,
   `NEXORA_OIDC_OPERATOR_GROUP`, `NEXORA_QUERYLOG_BUILTIN_CAPACITY` (`200000`),
@@ -1054,6 +1055,20 @@ Sources: `mgmt/internal/zone/views.go`, `errors.go`, `validate.go`, `viewmatch.g
   keeps the group; `Delete` also deletes it (never `default`; 409 keeps the
   finalizer with `DeletionBlocked`); a missing installation removes the
   finalizer without API calls. Both controllers take `Now func() time.Time`.
+
+### Base path and trusted proxy sign-in
+
+- The path of `NEXORA_PUBLIC_URL` is the base path. The router serves the same
+  handler at the root and below it. `internal/webui` writes the path into
+  `index.html` (asset URLs and `<meta name="nexora-base">`), which the GUI reads
+  for its router and API URLs.
+- `internal/auth/proxy.go` accepts a bearer JWT signed by a trusted proxy
+  (EdDSA only, `aud` `nexora`, at most 5 minutes) and upserts a user with
+  `source = 'proxy'` keyed by `proxy_subject` (migration
+  `01500_proxy_users.sql`). Its requests pass the same RBAC and audit as a
+  session. Setup checks and the last-admin rule ignore proxy users.
+- `web/src/lib/embedded.ts`: a framed page with a proxy user gets the embedded
+  shell.
 
 ### Bootstrap token and system users
 

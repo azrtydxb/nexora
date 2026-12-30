@@ -1924,7 +1924,7 @@ export interface components {
       email: string;
       role: components["schemas"]["Role"];
       /** @enum {string} */
-      source: "local" | "oidc" | "system";
+      source: "local" | "oidc" | "system" | "proxy";
       disabled: boolean;
       /** Format: int64 */
       revision: number;

@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-query";
 
 import { api, ApiError, unwrap, type Schemas } from "@/api/client";
+import { apiBase } from "@/lib/basePath";
 
 type Zone = Schemas["Zone"];
 
@@ -259,7 +260,7 @@ export function useImportZoneFile(zoneId: string) {
 /** Downloads the zone as a BIND master file named "<zone>zone". */
 export async function downloadZoneFile(zone: Zone): Promise<void> {
   // openapi-fetch would parse the text/plain body; a plain fetch keeps it as a Blob.
-  const res = await fetch(`/api/v1/zones/${zone.id}/export`, {
+  const res = await fetch(`${apiBase}/zones/${zone.id}/export`, {
     credentials: "same-origin",
   });
   if (!res.ok) {

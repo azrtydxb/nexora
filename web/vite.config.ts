@@ -3,7 +3,9 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { fileURLToPath } from "node:url";
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
+  // Relative asset URLs in the build: the management plane rewrites them to the path it is served below.
+  base: command === "build" ? "./" : "/",
   plugins: [react(), tailwindcss()],
   // The build stamp (declared in src/build-info.d.ts); deploy/docker/mgmt.Dockerfile sets the variables.
   define: {
@@ -14,4 +16,4 @@ export default defineConfig({
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   server: { proxy: { "/api": "http://127.0.0.1:8080" } },
   build: { outDir: "dist", sourcemap: false },
-});
+}));

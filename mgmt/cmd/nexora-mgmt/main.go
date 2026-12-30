@@ -398,6 +398,12 @@ func serve(ctx context.Context, stdout io.Writer) error {
 	go func() { _ = scheduler.Run(ctx) }()
 
 	authSvc := auth.NewService(st, cfg.SecureCookies)
+	authSvc.CookiePath, authSvc.ProxyKeyFile = cfg.BasePath, cfg.ProxyAuthKeyFile
+	if cfg.ProxyAuthKeyFile != "" {
+		if _, err := auth.LoadProxyKeys(cfg.ProxyAuthKeyFile); err != nil {
+			return fmt.Errorf("NEXORA_PROXY_AUTH_PUBLIC_KEY_FILE: %w", err)
+		}
+	}
 	if token, created, err := authSvc.EnsureSetupToken(ctx, instanceID); err != nil {
 		return fmt.Errorf("setup token: %w", err)
 	} else if created {
@@ -425,7 +431,7 @@ func serve(ctx context.Context, stdout io.Writer) error {
 	}
 	apiDeps := api.Deps{
 		Store: st, Auth: authSvc, OIDC: auth.NewOIDC(cfg.OIDC, cfg.PublicURL, st), CA: ca, Build: build,
-		QueryLog: queryLog, InstanceID: instanceID, PublicURL: cfg.PublicURL,
+		QueryLog: queryLog, InstanceID: instanceID, PublicURL: cfg.PublicURL, BasePath: cfg.BasePath,
 		Metrics: promhttp.HandlerFor(reg, promhttp.HandlerOpts{}), HTTPMetrics: api.NewMetrics(reg),
 		RefreshFilterList: fetcher.RefreshNow, DNSTLS: dnsTLS, Secrets: box,
 		Zones: zones, TSIGKeys: tsigKeys, ZoneDNSSEC: zoneDNSSEC, Catalog: cat,

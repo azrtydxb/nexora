@@ -5,17 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
     <title>Nexora</title>
-    <script>
-      // Apply the stored theme before first paint to avoid a flash of the wrong theme.
-      try {
-        const t = localStorage.getItem("nexora-theme");
-        if (
-          t === "dark" ||
-          (t !== "light" && matchMedia("(prefers-color-scheme: dark)").matches)
-        )
-          document.documentElement.classList.add("dark");
-      } catch {}
-    </script>
+    <!-- The management plane fills in the path Nexora is served below. -->
+    <meta name="nexora-base" content="" />
+    <script src="/theme.js"></script>
   </head>
   <body>
     <div id="root"></div>

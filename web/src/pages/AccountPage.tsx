@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { api, unwrap, type Schemas } from "@/api/client";
-import { useCurrentUser } from "@/auth/AuthProvider";
+import { signInLabel, useCurrentUser } from "@/auth/AuthProvider";
 import {
   ErrorAlert,
   Fact,
@@ -102,9 +102,7 @@ function AccountForm({ user }: { user: User }) {
         <dl className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-3">
           <Fact label="Username">{user.username}</Fact>
           <Fact label="Role">{user.role}</Fact>
-          <Fact label="Sign-in">
-            {local ? "Password" : "Identity provider"}
-          </Fact>
+          <Fact label="Sign-in">{signInLabel(user.source)}</Fact>
           <Fact label="Created">{formatDateTime(user.created_at)}</Fact>
           <Fact label="Last sign-in">{formatDateTime(user.last_login_at)}</Fact>
         </dl>
@@ -148,7 +146,9 @@ function AccountForm({ user }: { user: User }) {
                 data-testid="account-idp-note"
                 className="text-muted-foreground text-xs sm:col-span-2"
               >
-                Managed by your identity provider
+                {user.source === "proxy"
+                  ? "Managed by the system that signs you in"
+                  : "Managed by your identity provider"}
               </p>
             )}
           </div>

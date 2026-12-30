@@ -48,7 +48,9 @@ import { useCurrentUser, useLogout } from "@/auth/AuthProvider";
 import { roleCan, type OperationId, type Role } from "@/auth/permissions";
 import { ChangePasswordDialog } from "@/components/ChangePasswordDialog";
 import { SavedNote } from "@/components/common";
+import { EmbeddedNav, type EmbeddedTab } from "@/components/layout/EmbeddedNav";
 import { VersionFooter, VersionInfoButton } from "@/components/VersionFooter";
+import { isEmbedded, useEmbeddedTheme } from "@/lib/embedded";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
@@ -299,7 +301,46 @@ const navGroups: { label: string; items: NavItem[] }[] = [
   },
 ];
 
+// Screens the embedding product replaces: its own users and tokens, and the engine it runs itself.
+const notEmbedded = new Set(["engines", "users", "api-tokens"]);
+
+function EmbeddedShell() {
+  const { user } = useCurrentUser();
+  const aiEnabled = useAiEnabled();
+  const { pathname } = useLocation();
+  useEmbeddedTheme();
+  const tabs = navGroups
+    .flatMap((g) => g.items)
+    .filter((i) => !notEmbedded.has(i.route))
+    .flatMap((item): EmbeddedTab[] => {
+      if (isParent(item) && item.ai && !aiEnabled) return [];
+      const screens = (isParent(item) ? item.children : [item]).filter((l) =>
+        leafAllowed(user?.role, l),
+      );
+      if (!screens.length) return [];
+      return [
+        {
+          route: item.route,
+          label: item.label,
+          path: screens[0].path,
+          active: screens.some((l) => onLeaf(pathname, l)),
+          children: isParent(item) ? screens : [],
+        },
+      ];
+    });
+  return (
+    <div className="min-h-screen">
+      <EmbeddedNav tabs={tabs} />
+      <main className="min-w-0 px-4 py-6 md:px-8">
+        <Outlet />
+      </main>
+    </div>
+  );
+}
+
 export function AppShell() {
+  const { user } = useCurrentUser();
+  if (isEmbedded(user)) return <EmbeddedShell />;
   return (
     <div className="flex min-h-screen flex-col md:flex-row">
       <Sidebar />

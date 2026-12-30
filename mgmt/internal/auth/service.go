@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -103,6 +104,12 @@ func scanUser(row pgx.Row, extra ...any) (User, error) {
 type Service struct {
 	st            *store.Store
 	secureCookies bool
+
+	// CookiePath limits the session cookie to the path Nexora is served below; "" is "/".
+	CookiePath string
+	// ProxyKeyFile, when set, holds the PEM public keys of a trusted proxy whose signed tokens
+	// identify the user (see authenticateProxy).
+	ProxyKeyFile string
 }
 
 // NewService creates the authentication service.
@@ -131,7 +138,7 @@ func (s *Service) EnsureSetupToken(ctx context.Context, instanceID string) (stri
 	err := s.st.InTx(ctx, func(tx pgx.Tx) error {
 		token, created = "", false
 		var users int
-		if err := tx.QueryRow(ctx, "select count(*) from users where source <> 'system'").Scan(&users); err != nil {
+		if err := tx.QueryRow(ctx, "select count(*) from users where source not in ('system', 'proxy')").Scan(&users); err != nil {
 			return err
 		}
 		if users > 0 {
@@ -157,10 +164,10 @@ func (s *Service) EnsureSetupToken(ctx context.Context, instanceID string) (stri
 	return token, created, nil
 }
 
-// SetupRequired reports whether no human user (any source but system) exists yet.
+// SetupRequired reports whether no human user (any source but system and proxy) exists yet.
 func (s *Service) SetupRequired(ctx context.Context) (bool, error) {
 	var users int
-	if err := s.st.Pool.QueryRow(ctx, "select count(*) from users where source <> 'system'").Scan(&users); err != nil {
+	if err := s.st.Pool.QueryRow(ctx, "select count(*) from users where source not in ('system', 'proxy')").Scan(&users); err != nil {
 		return false, store.MapError(err)
 	}
 	return users == 0, nil
@@ -175,7 +182,7 @@ func (s *Service) CompleteSetup(ctx context.Context, token, username, email, pas
 			return err
 		}
 		var users int
-		if err := tx.QueryRow(ctx, "select count(*) from users where source <> 'system'").Scan(&users); err != nil {
+		if err := tx.QueryRow(ctx, "select count(*) from users where source not in ('system', 'proxy')").Scan(&users); err != nil {
 			return err
 		}
 		if tag.RowsAffected() != 1 || users > 0 {
@@ -272,7 +279,7 @@ func (s *Service) SessionCookie(token string) *http.Cookie {
 	return &http.Cookie{
 		Name:     SessionCookieName,
 		Value:    token,
-		Path:     "/",
+		Path:     cmp.Or(s.CookiePath, "/"),
 		MaxAge:   int(SessionTTL.Seconds()),
 		HttpOnly: true,
 		Secure:   s.secureCookies,
@@ -280,15 +287,18 @@ func (s *Service) SessionCookie(token string) *http.Cookie {
 	}
 }
 
-// Authenticate identifies the caller by a bearer API token or, without an Authorization header,
-// by the session cookie. Database outages are returned as store errors, not ErrUnauthenticated.
+// Authenticate identifies the caller by a bearer API token, by a trusted proxy's signed bearer token
+// or, without an Authorization header, by the session cookie. Database outages are returned as store errors, not ErrUnauthenticated.
 func (s *Service) Authenticate(ctx context.Context, r *http.Request) (Principal, error) {
 	if h := r.Header.Get("Authorization"); h != "" {
 		token, ok := strings.CutPrefix(h, "Bearer ")
-		if !ok || !strings.HasPrefix(token, apiTokenPrefix) {
-			return Principal{}, ErrUnauthenticated
+		switch {
+		case ok && strings.HasPrefix(token, apiTokenPrefix):
+			return s.authenticateToken(ctx, token)
+		case ok && s.ProxyKeyFile != "":
+			return s.authenticateProxy(ctx, token)
 		}
-		return s.authenticateToken(ctx, token)
+		return Principal{}, ErrUnauthenticated
 	}
 	c, err := r.Cookie(SessionCookieName)
 	if err != nil || c.Value == "" {
