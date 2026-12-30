@@ -197,7 +197,7 @@ host concerns and are not part of the snapshot.
   and served with TTL 30 only when resolution fails.
 - A snapshot with unchanged cache settings keeps the cache; it is cleared when
   the filter lists, policy-group partitions, resolution/DNSSEC/RPZ settings,
-  upstream strategy or any upstream change (zone edits do not clear it).
+  rebinding protection, upstream strategy or any upstream change (zone edits do not clear it).
 
 ### Upstreams (forwarding)
 
@@ -226,6 +226,10 @@ host concerns and are not part of the snapshot.
 - Route order for a query not answered from the cache (M8): a hosted zone for the name, then a
   forward zone matching the name (longest match), then the mDNS gateway for names under `local.`
   (when the snapshot's `mdns.enabled`), then forwarding or recursion.
+- DNS rebinding protection (`recursor/rebind.rs`, snapshot `rebind_protection`, absent = off):
+  `dispatch::resolve_name` replaces an answer of the forward or recursive route that holds an
+  internal address with an empty one, before RPZ. It is not cached, and the setting is part of
+  `config_key`, so turning it on clears the cache.
 
 ### Filtering
 

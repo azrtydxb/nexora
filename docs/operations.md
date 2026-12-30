@@ -856,6 +856,30 @@ Refusals count in `nexora_acl_refused_total{acl}` with `acl` `recursion` or
 Upgrading keeps your current list as recursion access and answers hosted zones
 to everyone, as before.
 
+### DNS rebinding protection
+
+A web site can answer its own name with an address inside your network, so that
+a visitor's browser reaches a router or NAS there. With protection on
+(Settings, or `rebind_protection` of `PUT /api/v1/resolver-settings`), engines
+withhold such answers: the client gets an empty NOERROR answer with extended
+error 15, the query log shows `blocked` with source `rebind`, and
+`nexora_rebind_blocked_total` counts it.
+
+- Refused addresses: 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8,
+  169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, ::, ::1, fc00::/7, fe80::/10,
+  and the same IPv4 ranges inside ::ffff:0:0/96 and 64:ff9b::/96. A public IPv6
+  address of your own network is not recognised. One such address withholds the
+  whole answer; HTTPS and SVCB address hints count too.
+- Only answers of the upstreams and of recursion are checked. Hosted zones,
+  rewrites, forward zones and mDNS may hold any address.
+- `rebind_allow_domains` lists domains whose names may have such addresses,
+  for example `plex.direct`. Mail servers that ask a DNS block list need the
+  list's domain there, because those lists answer with 127.0.0.x. The name the
+  client asked for decides, not the target of a CNAME.
+- It is off by default. Before turning it on, add a forward zone for local
+  names that an upstream answers today. Engines older than this feature ignore
+  the setting.
+
 ## Account and version
 
 - **Profile**: `PUT /api/v1/auth/me` (`/account` in the GUI) changes the signed-in
@@ -1702,7 +1726,7 @@ Other useful signals: `nexora_mgmt_filter_list_stale == 1`,
   repeated to widen the search: `?rcode=NXDOMAIN&rcode=SERVFAIL` returns
   either, up to 32 values each, and different parameters are combined with AND.
 - **Why a query ended as it did**: each record carries `source` (`blocklist`,
-  `category`, `allowlist`, `rpz`, `rewrite` or `acl`), the `list_id` and
+  `category`, `allowlist`, `rpz`, `rewrite`, `acl` or `rebind`), the `list_id` and
   `list_name` behind it, the matching `rule`, the deciding `policy_group_id`
   and `policy_group_name`, `rpz_zone_id`, `rpz_zone_name` and `rpz_action`, the
   `rewrite_answer`, and `upstreams_raced`. The same facts reach traces and OTLP

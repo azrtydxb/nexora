@@ -248,6 +248,8 @@ components:
           trace_slow_threshold_us,
         ]
       properties:
+        rebind_protection: { type: boolean }
+        rebind_allow_domains: { type: array, items: { type: string } }
         strategy: { type: string, enum: [ordered, fastest, parallel] }
         parallel_max: { type: integer, minimum: 0, maximum: 8 }
         cache_max_bytes: { type: integer, format: int64, minimum: 1048576 }
@@ -504,6 +506,17 @@ components:
           revision,
         ]
       properties:
+        rebind_protection:
+          {
+            type: boolean,
+            description: "withhold answers of upstreams and recursion that hold a private, loopback or link-local address; omitted on update = unchanged",
+          }
+        rebind_allow_domains:
+          {
+            type: array,
+            items: { type: string },
+            description: "names at or below these domains may have such addresses; omitted on update = unchanged",
+          }
         strategy: { type: string, enum: [ordered, fastest, parallel] }
         parallel_max:
           {
@@ -924,7 +937,8 @@ components:
         source:
           {
             type: string,
-            enum: ["", blocklist, category, allowlist, rpz, rewrite, acl],
+            enum:
+              ["", blocklist, category, allowlist, rpz, rewrite, acl, rebind],
           }
         list_name: { type: string }
         rule: { type: string }
@@ -4900,7 +4914,16 @@ paths:
                 items:
                   {
                     type: string,
-                    enum: [blocklist, category, allowlist, rpz, rewrite, acl],
+                    enum:
+                      [
+                        blocklist,
+                        category,
+                        allowlist,
+                        rpz,
+                        rewrite,
+                        acl,
+                        rebind,
+                      ],
                   },
               },
           }

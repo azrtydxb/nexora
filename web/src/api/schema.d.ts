@@ -2038,6 +2038,8 @@ export interface components {
       enabled: boolean;
     };
     DnsConfigResolver: {
+      rebind_protection?: boolean;
+      rebind_allow_domains?: string[];
       /** @enum {string} */
       strategy: "ordered" | "fastest" | "parallel";
       parallel_max?: number;
@@ -2202,6 +2204,10 @@ export interface components {
       revision?: number;
     };
     ResolverSettings: {
+      /** @description withhold answers of upstreams and recursion that hold a private, loopback or link-local address; omitted on update = unchanged */
+      rebind_protection?: boolean;
+      /** @description names at or below these domains may have such addresses; omitted on update = unchanged */
+      rebind_allow_domains?: string[];
       /** @enum {string} */
       strategy: "ordered" | "fastest" | "parallel";
       /** @description parallel strategy: upstreams queried at once; 0 = every candidate, engines cap at 8 */
@@ -2491,7 +2497,14 @@ export interface components {
       category: string;
       /** @enum {string} */
       source:
-        "" | "blocklist" | "category" | "allowlist" | "rpz" | "rewrite" | "acl";
+        | ""
+        | "blocklist"
+        | "category"
+        | "allowlist"
+        | "rpz"
+        | "rewrite"
+        | "acl"
+        | "rebind";
       list_name: string;
       rule: string;
       policy_group_id: string;
@@ -5573,7 +5586,13 @@ export interface operations {
         filter?: ("none" | "blocked" | "allowed" | "rewritten")[];
         category?: string[];
         source?: (
-          "blocklist" | "category" | "allowlist" | "rpz" | "rewrite" | "acl"
+          | "blocklist"
+          | "category"
+          | "allowlist"
+          | "rpz"
+          | "rewrite"
+          | "acl"
+          | "rebind"
         )[];
         list_id?: string[];
         policy_group?: string[];

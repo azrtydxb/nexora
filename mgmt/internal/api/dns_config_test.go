@@ -8,6 +8,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"google.golang.org/protobuf/proto"
+
+	controlv1 "github.com/piwi3910/nexora/gen/go/nexora/control/v1"
 )
 
 type dnsConfigState struct {
@@ -261,7 +265,7 @@ func TestDNSConfigRebuildsAnEmptyDatabase(t *testing.T) {
 	doc := houseConfig(t)
 	start := getDNSConfig(t, op).Config
 	for section, change := range map[string]map[string]any{
-		"resolver": {"block_ttl": 77}, "safe_search": {"bing": true},
+		"resolver": {"block_ttl": 77, "rebind_protection": true, "rebind_allow_domains": []any{"plex.direct."}}, "safe_search": {"bing": true},
 	} {
 		s := start[section].(map[string]any)
 		for k, v := range change {
@@ -280,5 +284,54 @@ func TestDNSConfigRebuildsAnEmptyDatabase(t *testing.T) {
 	rebuilt := getDNSConfig(t, fresh)
 	if r.Digest != old.Digest || rebuilt.Digest != old.Digest || !reflect.DeepEqual(rebuilt.Config, old.Config) {
 		t.Fatalf("rebuilt %v\nwant %v", rebuilt.Config, old.Config)
+	}
+}
+
+func TestRebindProtectionSettings(t *testing.T) {
+	op, _, e := categoryClients(t)
+	get := func() map[string]any {
+		t.Helper()
+		var s map[string]any
+		if code := op.do(http.MethodGet, "/resolver-settings", nil, &s); code != http.StatusOK {
+			t.Fatalf("settings -> %d", code)
+		}
+		return s
+	}
+	protection := func() *controlv1.RebindProtection {
+		t.Helper()
+		var raw []byte
+		if err := e.st.Pool.QueryRow(context.Background(), "select snapshot from group_snapshots order by version desc limit 1").Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		var snap controlv1.ConfigSnapshot
+		if err := proto.Unmarshal(raw, &snap); err != nil {
+			t.Fatal(err)
+		}
+		return snap.RebindProtection
+	}
+	s := get()
+	if s["rebind_protection"] != false || protection() != nil {
+		t.Fatalf("protection must be off by default: %v", s)
+	}
+	s["rebind_protection"], s["rebind_allow_domains"] = true, []string{" Plex.Direct", "plex.direct."}
+	if code := op.do(http.MethodPut, "/resolver-settings", s, nil); code != http.StatusOK {
+		t.Fatalf("enable -> %d", code)
+	}
+	if p := protection(); p == nil || !slices.Equal(p.AllowDomains, []string{"plex.direct."}) {
+		t.Fatalf("snapshot has %v", p)
+	}
+	// A client that does not know the fields leaves them alone.
+	s = get()
+	delete(s, "rebind_protection")
+	delete(s, "rebind_allow_domains")
+	if code := op.do(http.MethodPut, "/resolver-settings", s, nil); code != http.StatusOK || protection() == nil {
+		t.Fatalf("update without the fields -> %d, protection %v", code, protection())
+	}
+	s = get()
+	for _, bad := range []string{".", "a..b"} {
+		s["rebind_allow_domains"] = []string{bad}
+		if code := op.do(http.MethodPut, "/resolver-settings", s, nil); code != http.StatusBadRequest {
+			t.Errorf("domain %q -> %d", bad, code)
+		}
 	}
 }

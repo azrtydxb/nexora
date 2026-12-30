@@ -70,6 +70,7 @@ const sourceLabels: Record<string, string> = {
   rpz: "RPZ",
   rewrite: "Rewrite",
   acl: "Refused",
+  rebind: "Rebinding",
 };
 const sources = Object.entries(sourceLabels).map(([value, label]) => ({
   value,
@@ -592,6 +593,8 @@ function reasonText(r: QueryLogRecord): string {
         "Rewrite",
         r.rewrite_answer ? `${r.rule} → ${r.rewrite_answer}` : r.rule,
       );
+    case "rebind":
+      return "Rebinding · private address";
     case "acl":
       return `Refused · ${r.rule} access`;
     default:

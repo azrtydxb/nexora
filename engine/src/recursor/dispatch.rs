@@ -9,6 +9,7 @@ use super::dnssec::validator::{
 };
 use super::iterate::{RecursionError, RecursionParams, Resolution};
 use super::metrics::RecursorMetrics;
+use super::rebind::RebindGuard;
 use super::rpz::apply::{EDE_FORGED, PolicyOutcome, apply_action};
 use super::rpz::manager::{RpzZoneConfig, zone_configs};
 use super::rpz::parse::RpzAction;
@@ -32,6 +33,9 @@ use std::time::Duration;
 
 pub use super::Ede;
 pub use super::rpz::RpzPending;
+
+/// EDE 15 (Blocked): the operator of the resolver refuses the answer.
+const EDE_BLOCKED: u16 = 15;
 
 /// Per-server timeout of a forward-zone exchange (forward-zone servers recurse).
 const FORWARD_ZONE_TIMEOUT: Duration = Duration::from_millis(2000);
@@ -124,6 +128,8 @@ pub struct ResolutionRuntime {
     /// RPZ zones in precedence order, handed to the `RpzManager` by `RecursorState::sync`.
     pub rpz: Vec<RpzZoneConfig>,
     pub config_key: String,
+    /// DNS rebinding protection; `None` while it is off.
+    pub rebind: Option<RebindGuard>,
     /// The mDNS gateway while it is on; set by `Runtime::build` from its `MdnsRuntime`.
     pub mdns: Option<Arc<crate::mdns::gateway::Gateway>>,
 }
@@ -139,6 +145,7 @@ impl Default for ResolutionRuntime {
             dnssec: Arc::default(),
             rpz: Vec::new(),
             config_key: String::new(),
+            rebind: None,
             mdns: None,
         }
     }
@@ -158,6 +165,11 @@ impl ResolutionRuntime {
             dnssec: Arc::new(DnssecRuntime::build(s)?),
             rpz: zone_configs(s, blobs)?,
             config_key: config_key(s),
+            rebind: s
+                .rebind_protection
+                .as_ref()
+                .map(RebindGuard::build)
+                .transpose()?,
             mdns: None,
         })
     }
@@ -194,7 +206,7 @@ impl ResolutionRuntime {
 }
 
 /// SHA-256 hex over the prost encoding of resolution_mode, recursion, forward_zones, dnssec,
-/// rpz_zones and dnssec_validate_forwarded: the cache-invalidation key of the M3 settings.
+/// rpz_zones, dnssec_validate_forwarded and rebind_protection: the cache-invalidation key of the M3 settings.
 pub fn config_key(s: &proto::ConfigSnapshot) -> String {
     use prost::Message as _;
     fn part(h: &mut Sha256, bytes: &[u8]) {
@@ -224,6 +236,10 @@ pub fn config_key(s: &proto::ConfigSnapshot) -> String {
         part(&mut h, &z.encode_to_vec());
     }
     h.update([u8::from(s.dnssec_validate_forwarded)]);
+    if let Some(r) = &s.rebind_protection {
+        h.update(b"rebind");
+        part(&mut h, &r.encode_to_vec());
+    }
     hex::encode(h.finalize())
 }
 
@@ -302,6 +318,8 @@ pub struct MissAnswer {
     /// Index of the RPZ zone that decided into the RPZ set; `NO_RPZ_ZONE` when none did.
     pub rpz_zone: u16,
     pub rpz_identity: Option<Arc<str>>,
+    /// The answer was withheld because it held an address DNS rebinding protection refuses.
+    pub rebind: bool,
 }
 
 /// The `MissAnswer::rpz_zone` of zone index `zone`.
@@ -385,12 +403,15 @@ struct Resolved {
     rcode: ResponseCode,
     answers: Vec<Record>,
     authorities: Vec<Record>,
+    /// Only of a decoded `raw`: the other routes do not pass additional records on.
+    additionals: Vec<Record>,
     ns_names: Vec<Name>,
     ns_addrs: Vec<IpAddr>,
     raw: Option<Bytes>,
     route: RouteTaken,
     security: SecurityTag,
     ede: Option<Ede>,
+    rebind: bool,
 }
 
 impl Resolved {
@@ -404,12 +425,14 @@ impl Resolved {
             rcode,
             answers,
             authorities: auth,
+            additionals: Vec::new(),
             ns_names: Vec::new(),
             ns_addrs: Vec::new(),
             raw: None,
             route,
             security: SecurityTag::None,
             ede: None,
+            rebind: false,
         }
     }
 
@@ -431,6 +454,7 @@ impl Resolved {
                 self.rcode = m.metadata.response_code;
                 self.answers = m.answers;
                 self.authorities = m.authorities;
+                self.additionals = m.additionals;
                 true
             }
             Err(_) => false,
@@ -565,7 +589,9 @@ fn finish(
     };
     MissAnswer {
         wire,
-        cacheable: (rpz_action == 0 || rpz_action == RPZ_DISABLED)
+        // A withheld answer has no SOA to cache it by.
+        cacheable: !r.rebind
+            && (rpz_action == 0 || rpz_action == RPZ_DISABLED)
             && matches!(r.rcode, ResponseCode::NoError | ResponseCode::NXDomain),
         failed: false,
         ede: r.ede,
@@ -575,6 +601,7 @@ fn finish(
         rpz_action,
         rpz_zone,
         rpz_identity,
+        rebind: r.rebind,
     }
 }
 
@@ -618,12 +645,52 @@ async fn chase(
         rpz_action: action.log_code(),
         rpz_zone: zone_index(zone),
         rpz_identity,
+        rebind: r.rebind,
     }
+}
+
+/// [`resolve_route`], withholding an answer that DNS rebinding protection refuses. It comes before
+/// RPZ, whose own data may hold any address.
+async fn resolve_name(
+    rt: &ResolutionRuntime,
+    state: &RecursorState,
+    upstream: &dyn ForwardUpstream,
+    q: &MissQuery<'_>,
+    name: &Name,
+    client_bytes: bool,
+) -> Result<Resolved, Failure> {
+    let mut r = resolve_route(rt, state, upstream, q, name, client_bytes).await?;
+    let Some(guard) = &rt.rebind else {
+        return Ok(r);
+    };
+    let wire = name_wire(name);
+    if !matches!(rt.route(&wire), Route::Forward | Route::Recursive) || guard.allows(&wire) {
+        return Ok(r);
+    }
+    // What does not decode cannot be checked.
+    if !r.decode() {
+        let ede = Ede::new(0, "undecodable answer");
+        return Err(Failure::Unresolved(r.route, ede));
+    }
+    if !r
+        .answers
+        .iter()
+        .chain(&r.additionals)
+        .any(RebindGuard::refuses)
+    {
+        return Ok(r);
+    }
+    RecursorMetrics::inc(&state.metrics.rebind_blocked);
+    Ok(Resolved {
+        ede: Some(Ede::new(EDE_BLOCKED, "private address in a public answer")),
+        rebind: true,
+        ..Resolved::new(r.route, ResponseCode::NoError, Vec::new(), Vec::new())
+    })
 }
 
 /// Resolves `name`/`q.qtype` on its route and validates the answer when the route validates.
 /// `client_bytes`: `name` is the client's question, so the plain forward route sends `q.query`.
-async fn resolve_name(
+async fn resolve_route(
     rt: &ResolutionRuntime,
     state: &RecursorState,
     upstream: &dyn ForwardUpstream,
@@ -778,6 +845,7 @@ fn failure_answer(state: &RecursorState, q: &MissQuery<'_>, f: Failure) -> MissA
                 rpz_action: 0,
                 rpz_zone: NO_RPZ_ZONE,
                 rpz_identity: None,
+                rebind: false,
             }
         }
         Failure::Answered(answer) => answer,
@@ -792,6 +860,7 @@ fn failure_answer(state: &RecursorState, q: &MissQuery<'_>, f: Failure) -> MissA
             rpz_action: 0,
             rpz_zone: NO_RPZ_ZONE,
             rpz_identity: None,
+            rebind: false,
         },
     }
 }
@@ -820,6 +889,7 @@ fn policy_answer(
         rpz_action: action.log_code(),
         rpz_zone: zone_index(zone),
         rpz_identity,
+        rebind: false,
     }
 }
 

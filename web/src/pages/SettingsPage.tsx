@@ -33,6 +33,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import {
   Table,
   TableBody,
@@ -41,6 +42,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
 
 type Settings = Schemas["ResolverSettings"];
 
@@ -70,6 +72,8 @@ type Form = Record<NumberKey, string> & {
   block_mode: Settings["block_mode"];
   otlp_endpoint: string;
   parallel_max: string;
+  rebind_protection: boolean;
+  rebind_allow_domains: string;
 };
 
 function toForm(s: Settings): Form {
@@ -78,6 +82,8 @@ function toForm(s: Settings): Form {
     block_mode: s.block_mode,
     otlp_endpoint: s.otlp_endpoint,
     parallel_max: String(s.parallel_max ?? 0),
+    rebind_protection: s.rebind_protection ?? false,
+    rebind_allow_domains: (s.rebind_allow_domains ?? []).join("\n"),
   } as Form;
   for (const k of numberKeys) f[k] = String(s[k]);
   return f;
@@ -197,6 +203,10 @@ function SettingsForm({ settings }: { settings: Settings }) {
         block_mode: form.block_mode,
         otlp_endpoint: form.otlp_endpoint.trim(),
         parallel_max: Number(form.parallel_max),
+        rebind_protection: form.rebind_protection,
+        rebind_allow_domains: form.rebind_allow_domains
+          .split(/[\s,]+/)
+          .filter((d) => d !== ""),
       };
       for (const k of numberKeys) body[k] = Number(form[k]);
       return unwrap(await api.PUT("/resolver-settings", { body }));
@@ -419,6 +429,49 @@ function SettingsForm({ settings }: { settings: Settings }) {
               <Input
                 {...num("block_ttl", 0)}
                 data-testid="settings-block-ttl"
+              />
+            </Field>
+          </Group>
+
+          <Group
+            title="Rebinding protection"
+            description="Withholds answers that point a name on the internet at a device in your network."
+          >
+            <Field
+              label="Protection"
+              htmlFor="settings-rebind-protection"
+              help={
+                <HelpTip id="settings-rebind-protection" label="Protection" />
+              }
+              hint="Forward zones, hosted zones and rewrites are not affected"
+            >
+              <Switch
+                id="settings-rebind-protection"
+                data-testid="settings-rebind-protection"
+                checked={form.rebind_protection}
+                onCheckedChange={(v) => set("rebind_protection", v)}
+              />
+            </Field>
+            <Field
+              label="Allowed domains"
+              htmlFor="settings-rebind-allow-domains"
+              help={
+                <HelpTip
+                  id="settings-rebind-allow-domains"
+                  label="Allowed domains"
+                />
+              }
+              hint="One per line"
+              wide
+            >
+              <Textarea
+                id="settings-rebind-allow-domains"
+                data-testid="settings-rebind-allow-domains"
+                className="font-mono"
+                rows={3}
+                placeholder="plex.direct"
+                value={form.rebind_allow_domains}
+                onChange={(e) => set("rebind_allow_domains", e.target.value)}
               />
             </Field>
           </Group>
