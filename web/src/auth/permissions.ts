@@ -25,6 +25,7 @@ export const permissions = {
   listEngines: "viewer",
   getEngine: "viewer",
   listConfigVersions: "viewer",
+  getDnsConfig: "viewer",
   searchQueryLog: "viewer",
   listPolicyGroups: "viewer",
   getPolicyGroup: "viewer",
@@ -94,6 +95,7 @@ export const permissions = {
   getAiAssistantSession: "operator",
   postAiAssistantMessage: "operator",
 
+  applyDnsConfig: "operator",
   createUpstream: "operator",
   updateUpstream: "operator",
   deleteUpstream: "operator",

@@ -1070,6 +1070,19 @@ Sources: `mgmt/internal/zone/views.go`, `errors.go`, `validate.go`, `viewmatch.g
 - `web/src/lib/embedded.ts`: a framed page with a proxy user gets the embedded
   shell.
 
+### DNS settings document
+
+- `GET`/`PUT /api/v1/dns-config` (`internal/api/dns_config.go`) read and apply
+  the resolver and filtering settings by name. A `batch` in the context makes
+  `handlers.mutate` join one transaction, so the document runs through the
+  handlers of the single resources with their validation and license checks.
+- The changes are the difference between the document read before and after.
+  None means a rollback; otherwise one `snapshot.Mutate` publishes one version
+  with one `applyDnsConfig` audit entry. `snapshot.DryRun` rolls back.
+- `digest` is the SHA-256 of the stored document. `if_digest` is checked under
+  the publish lock.
+- A new setting of these resources must be added to the `DnsConfig` schemas.
+
 ### Bootstrap token and system users
 
 - `NEXORA_BOOTSTRAP_TOKEN_FILE` (optional, an `nxt_` token) and

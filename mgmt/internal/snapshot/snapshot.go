@@ -58,6 +58,29 @@ func Mutate(ctx context.Context, st *store.Store, cfg BuildConfig, a auth.Actor,
 	return version, err
 }
 
+// DryRun is Mutate that rolls everything back: it returns the error Mutate would.
+func DryRun(ctx context.Context, st *store.Store, cfg BuildConfig, a auth.Actor, fn func(tx pgx.Tx) (auth.Change, error)) error {
+	rollback := errors.New("dry run")
+	err := st.InTx(ctx, func(tx pgx.Tx) error {
+		change, err := fn(tx)
+		if err != nil {
+			return err
+		}
+		if _, err := publish(ctx, tx, cfg, a, change); err != nil {
+			return err
+		}
+		return rollback
+	})
+	if errors.Is(err, rollback) {
+		return nil
+	}
+	return err
+}
+
+// Lock makes tx the only one that can publish until it ends, so what it reads from here on is the
+// configuration its own version builds on.
+func Lock(ctx context.Context, tx pgx.Tx) error { return lockVersions(ctx, tx) }
+
 // EnsureInitial publishes version 1 when no config version exists yet and returns the latest version.
 func EnsureInitial(ctx context.Context, st *store.Store, cfg BuildConfig) (uint64, error) {
 	var version uint64
