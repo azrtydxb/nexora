@@ -10,6 +10,7 @@ import { HelpTip } from "@/components/HelpTip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { apiBase } from "@/lib/basePath";
 import { AuthLayout } from "@/pages/AuthLayout";
 
 export function LoginPage() {
@@ -50,7 +51,7 @@ export function LoginPage() {
 
   async function startOidc() {
     setError(null);
-    const url = `/api/v1/auth/oidc/start?return_to=${encodeURIComponent(returnTo)}`;
+    const url = `${apiBase}/auth/oidc/start?return_to=${encodeURIComponent(returnTo)}`;
     try {
       // Probe first: a redirect means the provider is reachable, an error body says why not.
       const r = await fetch(url, {

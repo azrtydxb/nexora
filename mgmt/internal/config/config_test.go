@@ -150,3 +150,22 @@ func TestLoadAuthMemoryBudget(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadBasePath(t *testing.T) {
+	load := func(publicURL string) (config.Config, error) {
+		return config.Load(env(map[string]string{"NEXORA_DATABASE_URL": "x", "NEXORA_CA_CERT_FILE": "c", "NEXORA_CA_KEY_FILE": "k", "NEXORA_PUBLIC_URL": publicURL}))
+	}
+	for publicURL, want := range map[string]string{
+		"": "", "https://nexora.example.net": "", "https://nexora.example.net/": "", "nexora.example.net:8080": "", "nexora.example.net/x": "",
+		"https://fw.example.net/dns-filter": "/dns-filter", "https://fw.example.net/a/dns_filter/": "/a/dns_filter",
+	} {
+		if c, err := load(publicURL); err != nil || c.BasePath != want {
+			t.Errorf("%q: base path %q, %v; want %q", publicURL, c.BasePath, err, want)
+		}
+	}
+	for _, publicURL := range []string{`https://fw/a"b`, "https://fw/a//b", "https://fw/../x", "https://fw/api", "https://fw/api/v1", "https://fw/a%2fb"} {
+		if c, err := load(publicURL); err == nil {
+			t.Errorf("%q accepted with base path %q", publicURL, c.BasePath)
+		}
+	}
+}

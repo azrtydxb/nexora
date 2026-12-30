@@ -7,7 +7,7 @@ import { useCurrentUser } from "@/auth/AuthProvider";
 export type Theme = "light" | "dark";
 export type ThemePreference = "system" | "light" | "dark";
 
-const key = "nexora-theme";
+export const themeKey = "nexora-theme";
 const darkQuery = "(prefers-color-scheme: dark)";
 
 function current(): Theme {
@@ -23,18 +23,34 @@ function subscribe(onChange: () => void) {
 
 function store(pref: ThemePreference) {
   try {
-    if (pref === "system") localStorage.removeItem(key);
-    else localStorage.setItem(key, pref);
+    if (pref === "system") localStorage.removeItem(themeKey);
+    else localStorage.setItem(themeKey, pref);
   } catch {
     // Storage may be blocked; the theme still applies for this page load.
   }
 }
 
-/** Applies a profile theme (`system` follows prefers-color-scheme) and stores it for the pre-paint script in index.html. */
-export function applyThemePreference(pref: ThemePreference) {
+function setDark(pref: ThemePreference) {
   const dark =
     pref === "dark" || (pref === "system" && matchMedia(darkQuery).matches);
   document.documentElement.classList.toggle("dark", dark);
+}
+
+/** Applies the theme in local storage; without one, prefers-color-scheme decides. */
+export function applyStoredTheme() {
+  let pref: ThemePreference = "system";
+  try {
+    const v = localStorage.getItem(themeKey);
+    if (v === "dark" || v === "light") pref = v;
+  } catch {
+    // Storage may be blocked.
+  }
+  setDark(pref);
+}
+
+/** Applies a profile theme (`system` follows prefers-color-scheme) and stores it for the pre-paint script theme.js. */
+export function applyThemePreference(pref: ThemePreference) {
+  setDark(pref);
   store(pref);
 }
 

@@ -6,6 +6,7 @@ import { RouterProvider } from "react-router";
 import { ApiError } from "@/api/client";
 import { router } from "@/app/router";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { basePath } from "@/lib/basePath";
 import "./index.css";
 
 const queryClient = new QueryClient({
@@ -18,6 +19,10 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+// Opened past the reverse proxy (a port-forward): move below the base path, where the router lives.
+if (basePath && !`${location.pathname}/`.startsWith(`${basePath}/`))
+  location.replace(basePath + location.pathname + location.search);
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

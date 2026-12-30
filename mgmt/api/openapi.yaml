@@ -104,7 +104,7 @@ components:
         username: { type: string }
         email: { type: string }
         role: { $ref: "#/components/schemas/Role" }
-        source: { type: string, enum: [local, oidc, system] }
+        source: { type: string, enum: [local, oidc, system, proxy] }
         disabled: { type: boolean }
         revision: { type: integer, format: int64 }
         created_at: { type: string, format: date-time }

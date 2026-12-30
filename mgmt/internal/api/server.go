@@ -52,6 +52,7 @@ type Deps struct {
 	QueryLog          querylog.Backend
 	InstanceID        string
 	PublicURL         string
+	BasePath          string // path the GUI and API are also served below ("" = root only)
 	Metrics           http.Handler
 	HTTPMetrics       *Metrics // optional per-operation request metrics
 	RefreshFilterList func(ctx context.Context, p auth.Principal, id string) error
@@ -162,9 +163,28 @@ func newHandlers(d Deps) (*handlers, http.Handler) {
 	if d.MCP != nil {
 		r.Handle("/mcp", d.MCP)
 	}
-	r.Handle("/*", webui.Handler())
+	r.Handle("/*", webui.Handler(d.BasePath))
 	h.root = r
-	return h, r
+	return h, underBasePath(d.BasePath, r)
+}
+
+// underBasePath serves next at the root and below base. The root stays available for health probes,
+// API clients inside the cluster and reverse proxies that strip the prefix themselves.
+func underBasePath(base string, next http.Handler) http.Handler {
+	if base == "" {
+		return next
+	}
+	stripped := http.StripPrefix(base, next)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == base:
+			http.Redirect(w, r, base+"/", http.StatusPermanentRedirect)
+		case strings.HasPrefix(r.URL.Path, base+"/"):
+			stripped.ServeHTTP(w, r)
+		default:
+			next.ServeHTTP(w, r)
+		}
+	})
 }
 
 // jsonOnly bounds request bodies and rejects mutating requests that are not

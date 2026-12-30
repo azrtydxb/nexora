@@ -4,6 +4,8 @@ package config
 import (
 	"fmt"
 	"net/netip"
+	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -14,14 +16,20 @@ type Config struct {
 	DatabaseURL, HTTPListen, GRPCListen, CACertFile, CAKeyFile string
 	GRPCServerNames                                            []string
 	PublicURL                                                  string
-	SecureCookies                                              bool
-	OIDC                                                       OIDCConfig
-	QueryLogBackend                                            string
-	QueryLogBuiltinCapacity                                    int
-	OpenSearch                                                 OpenSearchConfig
-	ClickHouse                                                 ClickHouseConfig
-	Loki                                                       LokiConfig
-	OTLPEndpoint                                               string
+	// BasePath is the path of PublicURL without a trailing slash ("" at the root): the GUI and the
+	// API are also served below it, so a reverse proxy can mount Nexora under /dns-filter.
+	BasePath      string
+	SecureCookies bool
+	// ProxyAuthKeyFile, when set, holds the PEM Ed25519 public keys of a trusted proxy that signs
+	// its users in with short-lived tokens.
+	ProxyAuthKeyFile        string
+	OIDC                    OIDCConfig
+	QueryLogBackend         string
+	QueryLogBuiltinCapacity int
+	OpenSearch              OpenSearchConfig
+	ClickHouse              ClickHouseConfig
+	Loki                    LokiConfig
+	OTLPEndpoint            string
 	// DNS serving certificate (DoT, DoH, DoQ) pushed to engines; both files or neither.
 	DNSTLSCertFile, DNSTLSKeyFile string
 	DNSTLSReloadInterval          time.Duration
@@ -91,6 +99,22 @@ type LokiConfig struct {
 	Lookback                                      time.Duration
 }
 
+var basePathRE = regexp.MustCompile(`^(/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*$`)
+
+// basePathOf returns the path of publicURL without a trailing slash. A value that is not an absolute
+// URL has none: it only ever named the OIDC redirect.
+func basePathOf(publicURL string) (string, error) {
+	u, err := url.Parse(publicURL)
+	if err != nil || u.Host == "" {
+		return "", nil
+	}
+	p := strings.TrimRight(u.EscapedPath(), "/")
+	if !basePathRE.MatchString(p) || p == "/api" || strings.HasPrefix(p, "/api/") {
+		return "", fmt.Errorf("NEXORA_PUBLIC_URL: unsupported path %q", p)
+	}
+	return p, nil
+}
+
 // Load reads the configuration through getenv (os.Getenv in production).
 func Load(getenv func(string) string) (Config, error) {
 	get := func(key, def string) string {
@@ -106,6 +130,7 @@ func Load(getenv func(string) string) (Config, error) {
 		CACertFile:       getenv("NEXORA_CA_CERT_FILE"),
 		CAKeyFile:        getenv("NEXORA_CA_KEY_FILE"),
 		PublicURL:        getenv("NEXORA_PUBLIC_URL"),
+		ProxyAuthKeyFile: getenv("NEXORA_PROXY_AUTH_PUBLIC_KEY_FILE"),
 		QueryLogBackend:  get("NEXORA_QUERYLOG_BACKEND", "builtin"),
 		OTLPEndpoint:     getenv("NEXORA_OTLP_ENDPOINT"),
 		DNSTLSCertFile:   getenv("NEXORA_DNS_TLS_CERT_FILE"),
@@ -153,6 +178,11 @@ func Load(getenv func(string) string) (Config, error) {
 			return Config{}, fmt.Errorf("%s is required", req.key)
 		}
 	}
+	basePath, err := basePathOf(c.PublicURL)
+	if err != nil {
+		return Config{}, err
+	}
+	c.BasePath = basePath
 	cookies, err := strconv.ParseBool(get("NEXORA_SECURE_COOKIES", "true"))
 	if err != nil {
 		return Config{}, fmt.Errorf("NEXORA_SECURE_COOKIES: %w", err)

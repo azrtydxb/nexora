@@ -98,7 +98,8 @@ flowchart LR
 | `NEXORA_HTTP_LISTEN`                                                                         | `:8080`                          |                                                                                                                                                                                                         |
 | `NEXORA_GRPC_LISTEN`                                                                         | `:9443`                          |                                                                                                                                                                                                         |
 | `NEXORA_GRPC_SERVER_NAMES`                                                                   | empty                            | comma-separated names and IPs for the gRPC server certificate; must include what engines dial                                                                                                           |
-| `NEXORA_PUBLIC_URL`                                                                          | empty                            | external GUI URL, used for OIDC redirects (`<url>/api/v1/auth/oidc/callback`)                                                                                                                           |
+| `NEXORA_PUBLIC_URL`                                                                          | empty                            | external GUI URL, used for OIDC redirects (`<url>/api/v1/auth/oidc/callback`); a path in it (`https://fw/dns-filter`) is where Nexora is served, see [Below a path](#below-a-path)                      |
+| `NEXORA_PROXY_AUTH_PUBLIC_KEY_FILE`                                                          | empty                            | PEM Ed25519 public keys of a proxy that signs its users in, see [Sign-in by a trusted proxy](#sign-in-by-a-trusted-proxy)                                                                               |
 | `NEXORA_SECURE_COOKIES`                                                                      | `true`                           | set `false` only for plain-HTTP test setups                                                                                                                                                             |
 | `NEXORA_QUERYLOG_BACKEND`                                                                    | `builtin`                        | `builtin`, `opensearch`, `clickhouse` or `loki`                                                                                                                                                         |
 | `NEXORA_QUERYLOG_BUILTIN_CAPACITY`                                                           | `200000`                         | records kept in memory per instance                                                                                                                                                                     |
@@ -725,6 +726,64 @@ Access control:
   names, and register `<NEXORA_PUBLIC_URL>/api/v1/auth/oidc/callback` with the
   identity provider.
 - Every change is recorded in the audit log (`/audit`).
+
+### Below a path
+
+Set `NEXORA_PUBLIC_URL` to a URL with a path, such as
+`https://fw.example.net/dns-filter`, to serve the GUI and API below it behind a
+reverse proxy. The proxy may forward the path unchanged or strip it: Nexora
+answers at both `/dns-filter/...` and `/...`, so health probes and API clients
+inside the cluster keep their URLs. The session cookie is limited to the path.
+The GUI needs no inline scripts and no `<base>` element, so it runs under a
+`Content-Security-Policy` of `default-src 'self'; style-src 'self'
+'unsafe-inline'; img-src 'self' data:; base-uri 'none'`.
+
+### Sign-in by a trusted proxy
+
+A product that shows Nexora inside its own interface can sign its users in
+without a second login. It forwards each request with
+`Authorization: Bearer <JWT>`, signed with its Ed25519 key (`alg` `EdDSA`):
+
+| Claim                | Value                                                             |
+| -------------------- | ----------------------------------------------------------------- |
+| `aud`                | `nexora`                                                          |
+| `sub`                | stable id of the user at the proxy, up to 255 characters          |
+| `preferred_username` | username in Nexora and its audit log (`[A-Za-z0-9._@-]`, 1 to 64) |
+| `role`               | `viewer`, `operator` or `admin`                                   |
+| `name`, `email`      | optional; `name` up to 64 characters                              |
+| `iat`, `exp`         | required, at most 5 minutes apart; 30 seconds of clock skew       |
+
+Create the key pair and give Nexora only the public half, in the file named by
+`NEXORA_PROXY_AUTH_PUBLIC_KEY_FILE` (with Helm: `mgmt.extraEnv`,
+`mgmt.extraVolumes` and `mgmt.extraVolumeMounts`):
+
+```sh
+openssl genpkey -algorithm ed25519 -out proxy.key
+openssl pkey -in proxy.key -pubout -out proxy.pub
+```
+
+The file may hold several keys and is read for every request: to rotate, add
+the new public key, switch the proxy, then remove the old one.
+
+The proxy must:
+
+- check its own session on every request, and protect it against cross-site
+  requests (`SameSite` cookies), because it adds the credential itself;
+- replace any `Authorization` header the browser sends;
+- not forward its own session cookie to Nexora.
+
+A user is created on its first request. Its role, name and email follow the
+token; its username stays, with `-proxy` appended when another user already has
+it. Such a user has no password, can be disabled or deleted in Nexora, and does
+not count for the first-run setup or as the last admin. Refused tokens are
+logged with the reason (`proxy sign-in refused`).
+
+Shown in a frame to such a user, the GUI replaces its sidebar and header with
+tabs and leaves out users, API tokens, engines, the account menu and sign-out.
+This is a simpler view, not a restriction: the role decides what the user may
+do. The theme follows the `nexora-theme` local storage key (`light`, `dark`, or
+absent for the system setting), which the framing page sets on the shared
+origin.
 
 ## Access control
 

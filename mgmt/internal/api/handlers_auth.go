@@ -169,5 +169,5 @@ func (h *handlers) OidcCallback(ctx context.Context, req OidcCallbackRequestObje
 	if err != nil {
 		return nil, err
 	}
-	return redirectResponse{location: auth.SafeReturnTo(returnTo), cookie: h.d.Auth.SessionCookie(token)}, nil
+	return redirectResponse{location: h.d.BasePath + auth.SafeReturnTo(returnTo), cookie: h.d.Auth.SessionCookie(token)}, nil
 }

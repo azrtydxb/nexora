@@ -1,10 +1,11 @@
 import createClient from "openapi-fetch";
+import { apiBase } from "@/lib/basePath";
 import type { components, paths } from "./schema";
 
 export type Schemas = components["schemas"];
 
 export const api = createClient<paths>({
-  baseUrl: "/api/v1",
+  baseUrl: apiBase,
   credentials: "same-origin",
   headers: { "Content-Type": "application/json" },
 });
