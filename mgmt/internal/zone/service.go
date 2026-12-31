@@ -104,7 +104,7 @@ func loadZone(ctx context.Context, q querier, id uuid.UUID, forUpdate bool) (*Zo
 
 // GetZone returns one zone.
 func (s *Service) GetZone(ctx context.Context, id uuid.UUID) (*Zone, error) {
-	return loadZone(ctx, s.Store.Pool, id, false)
+	return loadZone(ctx, s.Store.Q(ctx), id, false)
 }
 
 // GetZoneByName returns the zone named name (absolute, any case).
@@ -129,7 +129,7 @@ func (s *Service) GetZoneByName(ctx context.Context, name string) (*Zone, error)
 // ListZones returns the logical zones ordered by name: default zones only, each with its number
 // of named views in ViewCount. Use GetFamily or ListViews for the views.
 func (s *Service) ListZones(ctx context.Context) ([]Zone, error) {
-	rows, err := s.Store.Pool.Query(ctx, "SELECT "+zoneColumns+zoneFrom+" WHERE z.view_of IS NULL ORDER BY z.name")
+	rows, err := s.Store.Q(ctx).Query(ctx, "SELECT "+zoneColumns+zoneFrom+" WHERE z.view_of IS NULL ORDER BY z.name")
 	if err != nil {
 		return nil, store.MapError(err)
 	}

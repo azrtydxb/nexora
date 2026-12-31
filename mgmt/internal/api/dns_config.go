@@ -23,7 +23,7 @@ import (
 	"github.com/piwi3910/nexora/mgmt/internal/store"
 )
 
-// The DNS config document is the resolver and filtering settings by name, for a system that keeps them
+// The DNS config document is the resolver, filtering and zone settings by name, for a system that keeps them
 // in its own configuration. Applying one runs the handlers of the single resources in one transaction
 // (a batch), so validation, license checks and defaults are exactly those of the separate operations.
 
@@ -77,6 +77,7 @@ type dnsState struct {
 	revisions map[string]int64          // of the sections without items
 	refs      map[string]map[string]ref // section -> item key
 	engines   map[string]uuid.UUID      // engine groups by name
+	hosting   hosting
 }
 
 // recast copies the fields that from and T share, through their common JSON names. extra adds or
@@ -115,8 +116,9 @@ func rewriteItemKey(group *string, name, typ, value string) string {
 	return key
 }
 
-// readDNSConfig reads the document through q.
-func (h *handlers) readDNSConfig(ctx context.Context, q store.PolicyQuerier) (dnsState, error) {
+// readDNSConfig reads the document through q, with the secrets in it.
+func (h *handlers) readDNSConfig(ctx context.Context, q pgx.Tx) (dnsState, error) {
+	ctx = store.WithTx(ctx, q)
 	st := dnsState{revisions: map[string]int64{}, refs: map[string]map[string]ref{}, engines: map[string]uuid.UUID{}}
 	fail := func(err error) (dnsState, error) { return dnsState{}, store.MapError(err) }
 	if err := q.QueryRow(ctx, "select coalesce(max(version), 0) from config_versions").Scan(&st.version); err != nil {
@@ -302,6 +304,9 @@ func (h *handlers) readDNSConfig(ctx context.Context, q store.PolicyQuerier) (dn
 	}); err != nil {
 		return fail(err)
 	}
+	if err := h.readHosting(ctx, q, &st); err != nil {
+		return fail(err)
+	}
 	return st, nil
 }
 
@@ -335,7 +340,11 @@ func (st dnsState) digest() (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
-func (h *handlers) GetDnsConfig(ctx context.Context, _ GetDnsConfigRequestObject) (GetDnsConfigResponseObject, error) {
+func (h *handlers) GetDnsConfig(ctx context.Context, req GetDnsConfigRequestObject) (GetDnsConfigResponseObject, error) {
+	secrets := req.Params.IncludeSecrets != nil && *req.Params.IncludeSecrets
+	if secrets && !PrincipalFrom(ctx).Role.AtLeast(auth.RoleAdmin) {
+		return nil, coded(http.StatusForbidden, "forbidden", "only an administrator may read secrets")
+	}
 	var st dnsState
 	// One transaction that excludes publishing, so the sections belong together.
 	err := h.d.Store.InTx(ctx, func(tx pgx.Tx) error {
@@ -352,6 +361,9 @@ func (h *handlers) GetDnsConfig(ctx context.Context, _ GetDnsConfigRequestObject
 	digest, err := st.digest()
 	if err != nil {
 		return nil, err
+	}
+	if !secrets {
+		st.doc = withoutSecrets(st.doc)
 	}
 	return GetDnsConfig200JSONResponse{Digest: digest, Version: st.version, Config: st.doc}, nil
 }
@@ -378,7 +390,7 @@ func (h *handlers) ApplyDnsConfig(ctx context.Context, req ApplyDnsConfigRequest
 			return auth.Change{}, coded(http.StatusConflict, "config_changed", "the settings changed: their digest is %s, not %s", out.Digest, *want)
 		}
 		a := applier{h: h, b: b, st: before, ack: req.Body.AcknowledgeLicense != nil && *req.Body.AcknowledgeLicense}
-		if err := a.apply(context.WithValue(ctx, batchKey{}, b), req.Body.Config); err != nil {
+		if err := a.apply(store.WithTx(context.WithValue(ctx, batchKey{}, b), tx), req.Body.Config); err != nil {
 			return auth.Change{}, err
 		}
 		after, err := h.readDNSConfig(ctx, tx)
@@ -617,7 +629,10 @@ func (a applier) apply(ctx context.Context, want DnsConfig) error {
 	if err := a.forwardZones(ctx, want.ForwardZones); err != nil {
 		return err
 	}
-	return a.filtering(ctx, want)
+	if err := a.filtering(ctx, want); err != nil {
+		return err
+	}
+	return a.hosted(ctx, want)
 }
 
 func (a applier) upstreams(ctx context.Context, want *[]DnsConfigUpstream) error {
@@ -887,7 +902,7 @@ func diffDNSConfig(before, after DnsConfig) ([]DnsConfigChange, map[string]any, 
 	for _, s := range []section{
 		{secResolver, before.Resolver, after.Resolver}, {secResolution, before.Resolution, after.Resolution},
 		{secDnssec, before.Dnssec, after.Dnssec}, {secAccess, before.AccessControl, after.AccessControl},
-		{secSafeSearch, before.SafeSearch, after.SafeSearch}, {secAllowlist, before.Allowlist, after.Allowlist},
+		{secSafeSearch, before.SafeSearch, after.SafeSearch}, {secAllowlist, before.Allowlist, after.Allowlist}, {secOdoh, before.Odoh, after.Odoh},
 	} {
 		if !sameJSON(s.before, s.after) {
 			changes = append(changes, DnsConfigChange{Section: s.name, Action: "updated"})
@@ -935,9 +950,26 @@ func diffDNSConfig(before, after DnsConfig) ([]DnsConfigChange, map[string]any, 
 		{secUpstreams, before.Upstreams, after.Upstreams}, {secForwardZones, before.ForwardZones, after.ForwardZones},
 		{secFilterLists, before.FilterLists, after.FilterLists}, {secCategories, before.FilterCategories, after.FilterCategories},
 		{secGroups, before.PolicyGroups, after.PolicyGroups}, {secRewrites, before.Rewrites, after.Rewrites},
+		{secTsigKeys, before.TsigKeys, after.TsigKeys}, {secAnchors, before.TrustAnchors, after.TrustAnchors},
+		{secNegative, before.NegativeTrustAnchors, after.NegativeTrustAnchors}, {secRpzZones, before.RpzZones, after.RpzZones},
+		{secCatalogs, before.CatalogZones, after.CatalogZones}, {secZones, before.Zones, after.Zones},
 	} {
 		if err := diffItems(s.name, s.before, s.after); err != nil {
 			return nil, nil, nil, err
+		}
+	}
+	for _, m := range []map[string]any{was, is} { // the audit log shows that a secret changed, not the secret
+		for _, section := range []string{secTsigKeys, secRpzZones} {
+			items, _ := m[section].([]any)
+			for _, i := range items {
+				fields, _ := i.(map[string]any)
+				for _, k := range []string{"secret", "tsig_secret"} {
+					if s, ok := fields[k].(string); ok {
+						sum := sha256.Sum256([]byte(s))
+						fields[k] = "sha256:" + hex.EncodeToString(sum[:8])
+					}
+				}
+			}
 		}
 	}
 	return changes, was, is, nil
@@ -958,8 +990,10 @@ func byKey(section string, list any) (map[string]any, []string, error) {
 		str := func(k string) string { s, _ := i[k].(string); return s }
 		key := str("name")
 		switch section {
-		case secForwardZones:
+		case secForwardZones, secNegative:
 			key = str("domain")
+		case secAnchors:
+			key = anchorKey(str("zone"), str("ds"))
 		case secCategories:
 			key = str("key")
 		case secRewrites:

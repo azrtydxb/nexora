@@ -283,12 +283,12 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Every resolver and filtering setting as one document */
+    /** Every resolver, filtering and zone setting as one document */
     get: operations["getDnsConfig"];
     /**
-     * Check and apply resolver and filtering settings together
+     * Check and apply resolver, filtering and zone settings together
      * @description All changes take effect as one config version, or none do. Sending the stored settings again
-     *     changes nothing.
+     *     changes nothing. Changing TSIG keys needs an administrator.
      */
     put: operations["applyDnsConfig"];
     post?: never;
@@ -2129,8 +2129,8 @@ export interface components {
     /**
      * @description The resolver and filtering settings by name, without ids or revisions, so that another system
      *     can keep them in its own configuration file. A section left out of an update is unchanged; a
-     *     list that is sent replaces the stored one. Hosted zones, RPZ, trust anchors, TSIG keys, engine
-     *     groups, users and tokens are not part of it.
+     *     list that is sent replaces the stored one. Engine groups, users, tokens and private DNSSEC
+     *     keys are not part of it.
      */
     DnsConfig: {
       resolver?: components["schemas"]["DnsConfigResolver"];
@@ -2146,6 +2146,120 @@ export interface components {
       filter_categories?: components["schemas"]["DnsConfigCategory"][];
       policy_groups?: components["schemas"]["DnsConfigPolicyGroup"][];
       rewrites?: components["schemas"]["DnsConfigRewrite"][];
+      tsig_keys?: components["schemas"]["DnsConfigTsigKey"][];
+      trust_anchors?: components["schemas"]["DnsConfigTrustAnchor"][];
+      /** @description those that have not expired */
+      negative_trust_anchors?: components["schemas"]["DnsConfigNegativeTrustAnchor"][];
+      /** @description in the order in which they are evaluated */
+      rpz_zones?: components["schemas"]["DnsConfigRpzZone"][];
+      catalog_zones?: components["schemas"]["DnsConfigCatalogZone"][];
+      /** @description hosted zones, without the catalog zones and the zones that a consumer catalog created */
+      zones?: components["schemas"]["DnsConfigZone"][];
+      odoh?: components["schemas"]["DnsConfigOdoh"];
+    };
+    DnsConfigTsigKey: {
+      name: string;
+      algorithm: components["schemas"]["TsigKeyAlgorithm"];
+      /** @description base64; read only by administrators who ask for include_secrets. Left out of an update, a stored key keeps its secret and a new one gets a random secret. */
+      secret?: string;
+    };
+    DnsConfigTrustAnchor: {
+      zone: string;
+      ds: string;
+    };
+    DnsConfigNegativeTrustAnchor: {
+      domain: string;
+      reason?: string;
+      /** Format: date-time */
+      expires_at: string;
+    };
+    DnsConfigRpzZone: {
+      name: string;
+      engine_group?: string;
+      /** @enum {string} */
+      source_type: "file" | "transfer";
+      primary?: string;
+      tsig_key_name?: string;
+      tsig_algorithm?: string;
+      /** @description handled like the secret of a TSIG key */
+      tsig_secret?: string;
+      min_refresh_seconds: number;
+      policy_override: string;
+      zonemd_verify?: string;
+      /** @description the zone file of a file zone; left out when it is larger than 256 KiB, and left out of an update it is unchanged */
+      content?: string;
+    };
+    DnsConfigEndpoint: {
+      address: string;
+      tsig_key?: string;
+      local_address?: string;
+      local_address_nat_ack?: boolean;
+    };
+    DnsConfigCatalogZone: {
+      name: string;
+      /** @enum {string} */
+      role: "producer" | "consumer";
+      engine_group?: string;
+      primaries?: components["schemas"]["DnsConfigEndpoint"][];
+      transfer_allow_cidrs?: string[];
+      transfer_tsig_key?: string;
+      notify?: components["schemas"]["DnsConfigEndpoint"][];
+    };
+    /** @description A hosted zone, or one of its views. An empty or missing field has its default, except records. */
+    DnsConfigZone: {
+      /** @description of the zone, or of the view */
+      name: string;
+      /** @enum {string} */
+      kind: "primary" | "secondary";
+      /** @description not for views */
+      engine_group?: string;
+      /** @description the producer catalog that lists it */
+      catalog_zone?: string;
+      /** Format: int64 */
+      default_ttl?: number;
+      soa?: components["schemas"]["ZoneSOAInput"];
+      primaries?: components["schemas"]["DnsConfigEndpoint"][];
+      transfer_allow_cidrs?: string[];
+      transfer_tsig_key?: string;
+      /** @description keys whose transfers get this view */
+      bound_tsig_keys?: string[];
+      notify?: components["schemas"]["DnsConfigEndpoint"][];
+      update_tsig_keys?: string[];
+      update_allow_cidrs?: string[];
+      allow_query_cidrs?: string[];
+      zonemd_generate?: boolean;
+      zonemd_verify?: string;
+      dnssec?: components["schemas"]["DnsConfigZoneDnssec"];
+      /**
+       * @description Of a primary zone, as "name ttl type data" with absolute names. Left out of the document
+       *     when others change them (dynamic updates are allowed) or when there are more than 5000.
+       *     Left out of an update they are unchanged.
+       */
+      records?: string[];
+      /** @description views only: the clients that get this view */
+      cidrs?: string[];
+      /** @description views only: a view that is not active yet is served to nobody. An update that cannot activate a view yet leaves it staged. */
+      active?: boolean;
+      views?: components["schemas"]["DnsConfigZone"][];
+    };
+    /** @description present while the zone is signed; keys stay in Nexora */
+    DnsConfigZoneDnssec: {
+      /** @enum {integer} */
+      algorithm?: 8 | 13;
+      /** @enum {string} */
+      nsec_mode?: "nsec" | "nsec3";
+      /** @enum {string} */
+      key_backend?: "kek" | "pkcs11";
+      propagation_delay_seconds?: number;
+      parent_ds_ttl_seconds?: number;
+      zsk_lifetime_days?: number;
+    };
+    DnsConfigOdoh: {
+      target_enabled: boolean;
+      proxy_enabled: boolean;
+      proxy_targets: components["schemas"]["OdohProxyTarget"][];
+      proxy_timeout_ms: number;
+      key_rotation_hours: number;
     };
     DnsConfigState: {
       /** @description changes exactly when config changes */
@@ -4864,7 +4978,10 @@ export interface operations {
   };
   getDnsConfig: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description also the secrets of TSIG keys; administrators only */
+        include_secrets?: boolean;
+      };
       header?: never;
       path?: never;
       cookie?: never;
@@ -4880,6 +4997,7 @@ export interface operations {
           "application/json": components["schemas"]["DnsConfigState"];
         };
       };
+      403: components["responses"]["Error"];
     };
   };
   applyDnsConfig: {

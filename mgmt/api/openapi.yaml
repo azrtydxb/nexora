@@ -387,8 +387,8 @@ components:
       description: |
         The resolver and filtering settings by name, without ids or revisions, so that another system
         can keep them in its own configuration file. A section left out of an update is unchanged; a
-        list that is sent replaces the stored one. Hosted zones, RPZ, trust anchors, TSIG keys, engine
-        groups, users and tokens are not part of it.
+        list that is sent replaces the stored one. Engine groups, users, tokens and private DNSSEC
+        keys are not part of it.
       properties:
         resolver: { $ref: "#/components/schemas/DnsConfigResolver" }
         resolution: { $ref: "#/components/schemas/DnsConfigResolution" }
@@ -415,6 +415,185 @@ components:
         rewrites:
           type: array
           items: { $ref: "#/components/schemas/DnsConfigRewrite" }
+        tsig_keys:
+          type: array
+          items: { $ref: "#/components/schemas/DnsConfigTsigKey" }
+        trust_anchors:
+          type: array
+          items: { $ref: "#/components/schemas/DnsConfigTrustAnchor" }
+        negative_trust_anchors:
+          type: array
+          description: "those that have not expired"
+          items: { $ref: "#/components/schemas/DnsConfigNegativeTrustAnchor" }
+        rpz_zones:
+          type: array
+          description: "in the order in which they are evaluated"
+          items: { $ref: "#/components/schemas/DnsConfigRpzZone" }
+        catalog_zones:
+          type: array
+          items: { $ref: "#/components/schemas/DnsConfigCatalogZone" }
+        zones:
+          type: array
+          description: "hosted zones, without the catalog zones and the zones that a consumer catalog created"
+          items: { $ref: "#/components/schemas/DnsConfigZone" }
+        odoh: { $ref: "#/components/schemas/DnsConfigOdoh" }
+    DnsConfigTsigKey:
+      type: object
+      additionalProperties: false
+      required: [name, algorithm]
+      properties:
+        name: { type: string }
+        algorithm: { $ref: "#/components/schemas/TsigKeyAlgorithm" }
+        secret:
+          {
+            type: string,
+            description: "base64; read only by administrators who ask for include_secrets. Left out of an update, a stored key keeps its secret and a new one gets a random secret.",
+          }
+    DnsConfigTrustAnchor:
+      type: object
+      additionalProperties: false
+      required: [zone, ds]
+      properties:
+        zone: { type: string }
+        ds: { type: string }
+    DnsConfigNegativeTrustAnchor:
+      type: object
+      additionalProperties: false
+      required: [domain, expires_at]
+      properties:
+        domain: { type: string }
+        reason: { type: string }
+        expires_at: { type: string, format: date-time }
+    DnsConfigRpzZone:
+      type: object
+      additionalProperties: false
+      required: [name, source_type, min_refresh_seconds, policy_override]
+      properties:
+        name: { type: string }
+        engine_group: { type: string }
+        source_type: { type: string, enum: [file, transfer] }
+        primary: { type: string }
+        tsig_key_name: { type: string }
+        tsig_algorithm: { type: string }
+        tsig_secret:
+          { type: string, description: "handled like the secret of a TSIG key" }
+        min_refresh_seconds: { type: integer }
+        policy_override: { type: string }
+        zonemd_verify: { type: string }
+        content:
+          {
+            type: string,
+            description: "the zone file of a file zone; left out when it is larger than 256 KiB, and left out of an update it is unchanged",
+          }
+    DnsConfigEndpoint:
+      type: object
+      additionalProperties: false
+      required: [address]
+      properties:
+        address: { type: string }
+        tsig_key: { type: string }
+        local_address: { type: string }
+        local_address_nat_ack: { type: boolean }
+    DnsConfigCatalogZone:
+      type: object
+      additionalProperties: false
+      required: [name, role]
+      properties:
+        name: { type: string }
+        role: { type: string, enum: [producer, consumer] }
+        engine_group: { type: string }
+        primaries:
+          type: array
+          items: { $ref: "#/components/schemas/DnsConfigEndpoint" }
+        transfer_allow_cidrs: { type: array, items: { type: string } }
+        transfer_tsig_key: { type: string }
+        notify:
+          type: array
+          items: { $ref: "#/components/schemas/DnsConfigEndpoint" }
+    DnsConfigZone:
+      type: object
+      additionalProperties: false
+      description: "A hosted zone, or one of its views. An empty or missing field has its default, except records."
+      required: [name, kind]
+      properties:
+        name: { type: string, description: "of the zone, or of the view" }
+        kind: { type: string, enum: [primary, secondary] }
+        engine_group: { type: string, description: "not for views" }
+        catalog_zone:
+          { type: string, description: "the producer catalog that lists it" }
+        default_ttl: { type: integer, format: int64 }
+        soa: { $ref: "#/components/schemas/ZoneSOAInput" }
+        primaries:
+          type: array
+          items: { $ref: "#/components/schemas/DnsConfigEndpoint" }
+        transfer_allow_cidrs: { type: array, items: { type: string } }
+        transfer_tsig_key: { type: string }
+        bound_tsig_keys:
+          {
+            type: array,
+            items: { type: string },
+            description: "keys whose transfers get this view",
+          }
+        notify:
+          type: array
+          items: { $ref: "#/components/schemas/DnsConfigEndpoint" }
+        update_tsig_keys: { type: array, items: { type: string } }
+        update_allow_cidrs: { type: array, items: { type: string } }
+        allow_query_cidrs: { type: array, items: { type: string } }
+        zonemd_generate: { type: boolean }
+        zonemd_verify: { type: string }
+        dnssec: { $ref: "#/components/schemas/DnsConfigZoneDnssec" }
+        records:
+          type: array
+          items: { type: string }
+          description: |
+            Of a primary zone, as "name ttl type data" with absolute names. Left out of the document
+            when others change them (dynamic updates are allowed) or when there are more than 5000.
+            Left out of an update they are unchanged.
+        cidrs:
+          {
+            type: array,
+            items: { type: string },
+            description: "views only: the clients that get this view",
+          }
+        active:
+          {
+            type: boolean,
+            description: "views only: a view that is not active yet is served to nobody. An update that cannot activate a view yet leaves it staged.",
+          }
+        views:
+          type: array
+          items: { $ref: "#/components/schemas/DnsConfigZone" }
+    DnsConfigZoneDnssec:
+      type: object
+      additionalProperties: false
+      description: "present while the zone is signed; keys stay in Nexora"
+      properties:
+        algorithm: { type: integer, enum: [8, 13] }
+        nsec_mode: { type: string, enum: [nsec, nsec3] }
+        key_backend: { type: string, enum: [kek, pkcs11] }
+        propagation_delay_seconds: { type: integer }
+        parent_ds_ttl_seconds: { type: integer }
+        zsk_lifetime_days: { type: integer }
+    DnsConfigOdoh:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          target_enabled,
+          proxy_enabled,
+          proxy_targets,
+          proxy_timeout_ms,
+          key_rotation_hours,
+        ]
+      properties:
+        target_enabled: { type: boolean }
+        proxy_enabled: { type: boolean }
+        proxy_targets:
+          type: array
+          items: { $ref: "#/components/schemas/OdohProxyTarget" }
+        proxy_timeout_ms: { type: integer }
+        key_rotation_hours: { type: integer }
     DnsConfigState:
       type: object
       required: [digest, version, config]
@@ -4218,19 +4397,25 @@ paths:
   /dns-config:
     get:
       operationId: getDnsConfig
-      summary: Every resolver and filtering setting as one document
+      summary: Every resolver, filtering and zone setting as one document
+      parameters:
+        - name: include_secrets
+          in: query
+          description: "also the secrets of TSIG keys; administrators only"
+          schema: { type: boolean }
       responses:
         "200":
           description: ok
           content:
             application/json:
               schema: { $ref: "#/components/schemas/DnsConfigState" }
+        "403": { $ref: "#/components/responses/Error" }
     put:
       operationId: applyDnsConfig
-      summary: Check and apply resolver and filtering settings together
+      summary: Check and apply resolver, filtering and zone settings together
       description: |
         All changes take effect as one config version, or none do. Sending the stored settings again
-        changes nothing.
+        changes nothing. Changing TSIG keys needs an administrator.
       requestBody:
         required: true
         content:

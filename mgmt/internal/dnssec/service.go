@@ -111,12 +111,12 @@ func (s *Service) Get(ctx context.Context, zoneID uuid.UUID) (*View, error) {
 	if err != nil {
 		return nil, err
 	}
-	st, enabled, err := loadSettings(ctx, s.Store.Pool, s.Box, zoneID)
+	st, enabled, err := loadSettings(ctx, s.Store.Q(ctx), s.Box, zoneID)
 	if err != nil {
 		return nil, err
 	}
 	v := &View{Enabled: enabled, Settings: st, Keys: []KeyView{}, DS: []string{}, DNSKEYs: []string{}}
-	rows, err := s.Store.Pool.Query(ctx, `SELECT id::text, role, state, ds_state, backend, algorithm, key_tag, public_key, published_at,
+	rows, err := s.Store.Q(ctx).Query(ctx, `SELECT id::text, role, state, ds_state, backend, algorithm, key_tag, public_key, published_at,
 		activated_at, retired_at, removed_at FROM dnssec_keys WHERE zone_id = $1 ORDER BY published_at, id`, zoneID)
 	if err != nil {
 		return nil, store.MapError(err)
@@ -317,6 +317,9 @@ func (s *Service) advance(ctx context.Context, tx pgx.Tx, z *zone.Zone, now time
 // destroyPending runs DestroyPending after a committed change; failures stay queued for the
 // maintainer.
 func (s *Service) destroyPending(ctx context.Context) {
+	if store.TxFrom(ctx) != nil {
+		return // nothing is committed yet; the maintainer destroys them
+	}
 	if err := DestroyPending(ctx, s.Store, s.Box); err != nil {
 		slog.Warn("destroy removed PKCS#11 signing keys; the DNSSEC maintainer retries", "err", err)
 	}

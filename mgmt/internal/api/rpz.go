@@ -187,7 +187,7 @@ func (h *handlers) CreateRpzZone(ctx context.Context, req CreateRpzZoneRequestOb
 
 func (h *handlers) UpdateRpzZone(ctx context.Context, req UpdateRpzZoneRequestObject) (UpdateRpzZoneResponseObject, error) {
 	b := req.Body
-	current, err := store.GetRPZZone(ctx, h.d.Store.Pool, req.Id)
+	current, err := store.GetRPZZone(ctx, h.d.Store.Q(ctx), req.Id)
 	if err != nil {
 		return nil, err
 	}
@@ -243,7 +243,7 @@ func (h *handlers) DeleteRpzZone(ctx context.Context, req DeleteRpzZoneRequestOb
 
 func (h *handlers) UploadRpzZoneFile(ctx context.Context, req UploadRpzZoneFileRequestObject) (UploadRpzZoneFileResponseObject, error) {
 	b := req.Body
-	current, err := store.GetRPZZone(ctx, h.d.Store.Pool, req.Id)
+	current, err := store.GetRPZZone(ctx, h.d.Store.Q(ctx), req.Id)
 	if err != nil {
 		return nil, err
 	}

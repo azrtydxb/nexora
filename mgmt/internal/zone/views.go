@@ -150,14 +150,14 @@ func loadFamilyTx(ctx context.Context, q querier, root uuid.UUID, forUpdate bool
 // GetFamily returns the family zone id (a default or any of its views) belongs to.
 func (s *Service) GetFamily(ctx context.Context, id uuid.UUID) (*Family, error) {
 	var root uuid.UUID
-	err := s.Store.Pool.QueryRow(ctx, "SELECT COALESCE(view_of, id) FROM zones WHERE id = $1", id).Scan(&root)
+	err := s.Store.Q(ctx).QueryRow(ctx, "SELECT COALESCE(view_of, id) FROM zones WHERE id = $1", id).Scan(&root)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, fmt.Errorf("zone %s: %w", id, store.ErrNotFound)
 		}
 		return nil, store.MapError(err)
 	}
-	return loadFamilyTx(ctx, s.Store.Pool, root, false)
+	return loadFamilyTx(ctx, s.Store.Q(ctx), root, false)
 }
 
 // GetFamilyByName returns the family named name (absolute, any case): the default zone and its
@@ -581,7 +581,7 @@ func (s *Service) ListTransferBindings(ctx context.Context, id uuid.UUID) ([]Tra
 	if err != nil {
 		return nil, err
 	}
-	return listTransferBindings(ctx, s.Store.Pool, f.Default.ID)
+	return listTransferBindings(ctx, s.Store.Q(ctx), f.Default.ID)
 }
 
 func listTransferBindings(ctx context.Context, q querier, root uuid.UUID) ([]TransferBinding, error) {
