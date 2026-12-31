@@ -46,6 +46,10 @@ type Querier interface {
 // Mutate runs fn and publishes the resulting configuration in one transaction:
 // change rows -> audit row -> config_versions -> per engine group: snapshot and rollout -> pg_notify.
 func Mutate(ctx context.Context, st *store.Store, cfg BuildConfig, a auth.Actor, fn func(tx pgx.Tx) (auth.Change, error)) (uint64, error) {
+	if tx := store.TxFrom(ctx); tx != nil { // part of a larger change, which publishes once
+		_, err := fn(tx)
+		return 0, err
+	}
 	var version uint64
 	err := st.InTx(ctx, func(tx pgx.Tx) error {
 		change, err := fn(tx)

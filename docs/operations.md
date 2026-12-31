@@ -797,7 +797,8 @@ ids, so the document fits any installation and rebuilds an empty database.
 - `GET /api/v1/dns-config` (viewer) returns `config`, its `digest` and the
   config `version`. Only a change of these settings changes the digest; the
   version also grows when a list refresh publishes. Compare digests to notice a
-  change made in Nexora's own screens.
+  change made in Nexora's own screens. With `include_secrets=true`, which only
+  administrators may send, the document also has the secrets of TSIG keys.
 - `PUT /api/v1/dns-config` (operator) applies `config` in one transaction: all
   of it or nothing, as one config version with one audit entry. The answer
   lists what was created, updated and deleted. A document that is already in
@@ -812,7 +813,9 @@ ids, so the document fits any installation and rebuilds an empty database.
 
 Sections: `resolver`, `resolution`, `dnssec`, `access_control`, `safe_search`,
 `allowlist`, `upstreams`, `forward_zones`, `filter_lists`, `filter_categories`,
-`policy_groups` and `rewrites`. A section that is left out stays as it is. A
+`policy_groups`, `rewrites`, `tsig_keys`, `trust_anchors`,
+`negative_trust_anchors`, `rpz_zones` (in the order of evaluation),
+`catalog_zones`, `zones` and `odoh`. A section that is left out stays as it is. A
 list that is sent replaces the stored one: an item that is not in it is
 deleted, and a category that is not in it is switched off. The `sources` of a
 category are the whole choice: one that is left out is off. Without `sources`,
@@ -820,9 +823,26 @@ the category uses those the catalog enables by default, and `GET` leaves them
 out in that case. An unknown field is
 refused. `GET` returns names in the stored spelling (`corp.example.`).
 
-Not in the document: hosted zones, RPZ, trust anchors, TSIG keys, catalog
-zones, ODoH, engine groups, users and API tokens. Engine groups that the
-document names must exist. A new block list is downloaded after the call, so it
+Hosted zones and what belongs to them:
+
+- `records` of a primary zone are lines like `www.example.com. 300 A 192.0.2.1`,
+  with absolute names. The zone's nameservers are among them. They are left out
+  for a zone that allows dynamic updates and for one with more than 5000
+  records; the file of an RPZ zone is left out above 256 KiB. Left out of an
+  update, they stay as they are.
+- A key without its `secret` keeps the stored one, so a document read without
+  secrets can be sent back. A new key without a secret gets a random one.
+  Changing `tsig_keys` needs an administrator. The audit log shows only a short
+  hash of a secret.
+- A `view` that should be `active` stays staged while it cannot be served, for
+  example until the engines connect. Send the document again later.
+- An RPZ zone whose settings change is made again, and a transferred one is
+  then loaded again.
+
+Not in the document: private DNSSEC keys, serial numbers, engine groups, users
+and API tokens. A signed zone in a rebuilt database therefore has new keys, and
+its parent zone needs the new DS record. Engine groups that the document names
+must exist. A new block list is downloaded after the call, so it
 filters from its first refresh on.
 
 ## Access control

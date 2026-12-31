@@ -28,6 +28,28 @@ type PolicyQuerier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
+type txKey struct{}
+
+// WithTx makes tx the transaction of ctx: snapshot.Mutate and Q join it instead of using the pool,
+// so changes of several services take effect together. The holder of tx publishes and audits.
+func WithTx(ctx context.Context, tx pgx.Tx) context.Context {
+	return context.WithValue(ctx, txKey{}, tx)
+}
+
+// TxFrom returns the transaction of WithTx, or nil.
+func TxFrom(ctx context.Context) pgx.Tx {
+	tx, _ := ctx.Value(txKey{}).(pgx.Tx)
+	return tx
+}
+
+// Q reads through the transaction of ctx, which sees its own changes, or through the pool.
+func (s *Store) Q(ctx context.Context) PolicyQuerier {
+	if tx := TxFrom(ctx); tx != nil {
+		return tx
+	}
+	return s.Pool
+}
+
 // SafeSearch selects the provider safe-search rewrites. YouTube is "off", "moderate" or "strict".
 type SafeSearch struct {
 	Google, Bing, DuckDuckGo bool

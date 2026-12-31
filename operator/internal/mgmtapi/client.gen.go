@@ -18,6 +18,78 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for DnsConfigZoneKind.
+const (
+	Primary   DnsConfigZoneKind = "primary"
+	Secondary DnsConfigZoneKind = "secondary"
+)
+
+// Valid indicates whether the value is a known member of the DnsConfigZoneKind enum.
+func (e DnsConfigZoneKind) Valid() bool {
+	switch e {
+	case Primary:
+		return true
+	case Secondary:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DnsConfigZoneDnssecAlgorithm.
+const (
+	N13 DnsConfigZoneDnssecAlgorithm = 13
+	N8  DnsConfigZoneDnssecAlgorithm = 8
+)
+
+// Valid indicates whether the value is a known member of the DnsConfigZoneDnssecAlgorithm enum.
+func (e DnsConfigZoneDnssecAlgorithm) Valid() bool {
+	switch e {
+	case N13:
+		return true
+	case N8:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DnsConfigZoneDnssecKeyBackend.
+const (
+	Kek    DnsConfigZoneDnssecKeyBackend = "kek"
+	Pkcs11 DnsConfigZoneDnssecKeyBackend = "pkcs11"
+)
+
+// Valid indicates whether the value is a known member of the DnsConfigZoneDnssecKeyBackend enum.
+func (e DnsConfigZoneDnssecKeyBackend) Valid() bool {
+	switch e {
+	case Kek:
+		return true
+	case Pkcs11:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DnsConfigZoneDnssecNsecMode.
+const (
+	Nsec  DnsConfigZoneDnssecNsecMode = "nsec"
+	Nsec3 DnsConfigZoneDnssecNsecMode = "nsec3"
+)
+
+// Valid indicates whether the value is a known member of the DnsConfigZoneDnssecNsecMode enum.
+func (e DnsConfigZoneDnssecNsecMode) Valid() bool {
+	switch e {
+	case Nsec:
+		return true
+	case Nsec3:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for EngineGroupRolloutStrategy.
 const (
 	EngineGroupRolloutStrategyAllAtOnce EngineGroupRolloutStrategy = "all_at_once"
@@ -261,6 +333,80 @@ func (e RolloutState) Valid() bool {
 	}
 }
 
+// DnsConfigEndpoint defines model for DnsConfigEndpoint.
+type DnsConfigEndpoint struct {
+	Address            string  `json:"address"`
+	LocalAddress       *string `json:"local_address,omitempty"`
+	LocalAddressNatAck *bool   `json:"local_address_nat_ack,omitempty"`
+	TsigKey            *string `json:"tsig_key,omitempty"`
+}
+
+// DnsConfigZone A hosted zone, or one of its views. An empty or missing field has its default, except records.
+type DnsConfigZone struct {
+	// Active views only: a view that is not active yet is served to nobody. An update that cannot activate a view yet leaves it staged.
+	Active          *bool     `json:"active,omitempty"`
+	AllowQueryCidrs *[]string `json:"allow_query_cidrs,omitempty"`
+
+	// BoundTsigKeys keys whose transfers get this view
+	BoundTsigKeys *[]string `json:"bound_tsig_keys,omitempty"`
+
+	// CatalogZone the producer catalog that lists it
+	CatalogZone *string `json:"catalog_zone,omitempty"`
+
+	// Cidrs views only: the clients that get this view
+	Cidrs      *[]string `json:"cidrs,omitempty"`
+	DefaultTtl *int64    `json:"default_ttl,omitempty"`
+
+	// Dnssec present while the zone is signed; keys stay in Nexora
+	Dnssec *DnsConfigZoneDnssec `json:"dnssec,omitempty"`
+
+	// EngineGroup not for views
+	EngineGroup *string           `json:"engine_group,omitempty"`
+	Kind        DnsConfigZoneKind `json:"kind"`
+
+	// Name of the zone, or of the view
+	Name      string               `json:"name"`
+	Notify    *[]DnsConfigEndpoint `json:"notify,omitempty"`
+	Primaries *[]DnsConfigEndpoint `json:"primaries,omitempty"`
+
+	// Records Of a primary zone, as "name ttl type data" with absolute names. Left out of the document
+	// when others change them (dynamic updates are allowed) or when there are more than 5000.
+	// Left out of an update they are unchanged.
+	Records *[]string `json:"records,omitempty"`
+
+	// Soa Omitted or zero timers take the defaults (refresh 10800, retry 3600, expire 1209600, minimum 3600, ttl 3600) on create and keep the current values on update.
+	Soa                *ZoneSOAInput    `json:"soa,omitempty"`
+	TransferAllowCidrs *[]string        `json:"transfer_allow_cidrs,omitempty"`
+	TransferTsigKey    *string          `json:"transfer_tsig_key,omitempty"`
+	UpdateAllowCidrs   *[]string        `json:"update_allow_cidrs,omitempty"`
+	UpdateTsigKeys     *[]string        `json:"update_tsig_keys,omitempty"`
+	Views              *[]DnsConfigZone `json:"views,omitempty"`
+	ZonemdGenerate     *bool            `json:"zonemd_generate,omitempty"`
+	ZonemdVerify       *string          `json:"zonemd_verify,omitempty"`
+}
+
+// DnsConfigZoneKind defines model for DnsConfigZone.Kind.
+type DnsConfigZoneKind string
+
+// DnsConfigZoneDnssec present while the zone is signed; keys stay in Nexora
+type DnsConfigZoneDnssec struct {
+	Algorithm               *DnsConfigZoneDnssecAlgorithm  `json:"algorithm,omitempty"`
+	KeyBackend              *DnsConfigZoneDnssecKeyBackend `json:"key_backend,omitempty"`
+	NsecMode                *DnsConfigZoneDnssecNsecMode   `json:"nsec_mode,omitempty"`
+	ParentDsTtlSeconds      *int                           `json:"parent_ds_ttl_seconds,omitempty"`
+	PropagationDelaySeconds *int                           `json:"propagation_delay_seconds,omitempty"`
+	ZskLifetimeDays         *int                           `json:"zsk_lifetime_days,omitempty"`
+}
+
+// DnsConfigZoneDnssecAlgorithm defines model for DnsConfigZoneDnssec.Algorithm.
+type DnsConfigZoneDnssecAlgorithm int
+
+// DnsConfigZoneDnssecKeyBackend defines model for DnsConfigZoneDnssec.KeyBackend.
+type DnsConfigZoneDnssecKeyBackend string
+
+// DnsConfigZoneDnssecNsecMode defines model for DnsConfigZoneDnssec.NsecMode.
+type DnsConfigZoneDnssecNsecMode string
+
 // EngineGroup defines model for EngineGroup.
 type EngineGroup struct {
 	AckTimeoutSeconds   int                        `json:"ack_timeout_seconds"`
@@ -449,6 +595,17 @@ type RolloutState string
 // SetupStatus defines model for SetupStatus.
 type SetupStatus struct {
 	Required bool `json:"required"`
+}
+
+// ZoneSOAInput Omitted or zero timers take the defaults (refresh 10800, retry 3600, expire 1209600, minimum 3600, ttl 3600) on create and keep the current values on update.
+type ZoneSOAInput struct {
+	Expire  *int64 `json:"expire,omitempty"`
+	Minimum *int64 `json:"minimum,omitempty"`
+	Mname   string `json:"mname"`
+	Refresh *int64 `json:"refresh,omitempty"`
+	Retry   *int64 `json:"retry,omitempty"`
+	Rname   string `json:"rname"`
+	Ttl     *int64 `json:"ttl,omitempty"`
 }
 
 // Id defines model for Id.

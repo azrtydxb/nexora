@@ -105,7 +105,7 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, name, algorithm,
 
 // List returns every key ordered by name.
 func (s *Service) List(ctx context.Context) ([]Key, error) {
-	rows, err := s.Store.Pool.Query(ctx, `SELECT id, name, algorithm, revision, created_at FROM tsig_keys ORDER BY name`)
+	rows, err := s.Store.Q(ctx).Query(ctx, `SELECT id, name, algorithm, revision, created_at FROM tsig_keys ORDER BY name`)
 	if err != nil {
 		return nil, store.MapError(err)
 	}
@@ -118,6 +118,37 @@ func (s *Service) List(ctx context.Context) ([]Key, error) {
 		return nil, store.MapError(err)
 	}
 	return keys, nil
+}
+
+// Replace gives key id another algorithm and secret (base64 of 16..64 bytes). Zones that use the key
+// keep it, and engines get the new secret with the config version this publishes.
+func (s *Service) Replace(ctx context.Context, actor auth.Actor, id uuid.UUID, algorithm, secretB64 string) error {
+	if _, ok := secretLen[algorithm]; !ok {
+		return fmt.Errorf("%w: algorithm must be hmac-sha256, hmac-sha384 or hmac-sha512", ErrInvalid)
+	}
+	secret, err := base64.StdEncoding.DecodeString(secretB64)
+	defer clear(secret)
+	if err != nil || len(secret) < 16 || len(secret) > 64 {
+		return fmt.Errorf("%w: secret must be base64 of 16..64 bytes", ErrInvalid)
+	}
+	_, err = snapshot.Mutate(ctx, s.Store, s.Build, actor, func(tx pgx.Tx) (auth.Change, error) {
+		var k Key
+		if err := tx.QueryRow(ctx, `SELECT id, name, algorithm, revision, created_at FROM tsig_keys WHERE id = $1 FOR UPDATE`, id).
+			Scan(&k.ID, &k.Name, &k.Algorithm, &k.Revision, &k.CreatedAt); err != nil {
+			return auth.Change{}, store.MapError(err)
+		}
+		envelope, err := s.Box.Seal(secrets.TSIGPurpose(id, k.Name, algorithm), secret)
+		if err != nil {
+			return auth.Change{}, err
+		}
+		after := k
+		after.Algorithm, after.Revision = algorithm, k.Revision+1
+		if _, err := tx.Exec(ctx, `UPDATE tsig_keys SET algorithm = $2, secret_envelope = $3, revision = revision + 1 WHERE id = $1`, id, algorithm, envelope); err != nil {
+			return auth.Change{}, store.MapError(err)
+		}
+		return auth.Change{Action: "replaceTsigKey", TargetType: "tsig_key", TargetID: id.String(), Before: k, After: after}, nil
+	})
+	return err
 }
 
 // Delete removes the key at revision unless a zone references it.
